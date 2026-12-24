@@ -1,6 +1,6 @@
 # 원격 서비스 구조
 
-클라이언트와 서비스는 파일 시스템이나 에이전트 세션을 공유하지 않는다. 접수 인터페이스는 [MCP 명세](mcp.md)를 참고한다. 웹 API와 MCP의 인증 절차는 [공통 인증 설계안](authentication.md)을 참고한다.
+클라이언트와 서비스는 파일 시스템이나 에이전트 세션을 공유하지 않는다. 웹 API와 MCP의 인증 절차는 [공통 인증 설계안](authentication.md)을 참고한다.
 
 ```mermaid
 flowchart LR
