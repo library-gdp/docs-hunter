@@ -29,9 +29,9 @@ i { width:7px; height:7px; border-radius:100%; background:var(--color); display:
 .queued { --color:#929aa8 }
 .failed { --color:#da4747 }
 main { flex:1; min-width:0 }
-.toolbar { min-height:64px; gap:12px; border-bottom:1px solid #e8e9ec; padding:0 34px }
+.toolbar { position:sticky; top:0; z-index:2; background:white; min-height:64px; gap:12px; border-bottom:1px solid #e8e9ec; padding:0 34px }
 #copy,#back { flex:none }
-#crumb { overflow-wrap:anywhere }
+#crumb { overflow-wrap:anywhere; word-break:keep-all; text-wrap:balance }
 #copy { margin:0 0 0 auto; height:33px; border-radius:7px; color:#404651; font-weight:500 }
 #back { display:none }
 article { max-width:860px; margin:0 auto; padding:52px 40px 90px; overflow-wrap:anywhere }
@@ -55,14 +55,6 @@ td:last-child { color:#08774d; font-weight:600 }
 pre { white-space:pre-wrap; padding:20px; font:14px/1.8 monospace; background:#202630; color:#edf3fb; border-radius:10px }
 .empty { padding:30px 12px; color:#6c727d }
 .empty button { color:#bb431d; margin-top:10px }
-@media(max-width:800px){
-  aside,main { width:100% }
-  body.detail aside,body:not(.detail) main { display:none }
-  #back { display:flex; color:#353b45 }
-  .toolbar { padding:10px 14px; gap:8px }
-  article { padding:28px 20px }
-  th,td { padding:9px 7px }
-}
 aside,#explorer { display:flex; flex-direction:column; min-height:0 }
 #explorer { flex:1 }
 #explorer > :not(#list) { flex:none }
@@ -102,6 +94,20 @@ details { margin-left:14px; border-left:1px solid #dfe3eb; padding-left:5px }
   .collapsed #toggle svg { transform:rotate(180deg) }
 }
 @media(max-width:800px){
+  body { flex-direction:column }
+  main { display:contents }
+  .toolbar { order:-1; flex:none; min-height:52px; padding:8px 14px; gap:8px }
+  aside { width:100%; flex:1; padding:0 14px; border:0 }
+  #explorer { display:grid; grid-template-columns:30px minmax(0,1fr); grid-template-rows:auto auto auto auto minmax(0,1fr); column-gap:10px }
+  header { height:56px; font-size:0; gap:0 }
+  .field { height:36px; margin:0; align-self:center }
+  .field:has(input),nav,.caption,#list { grid-column:1/-1 }
+  nav { margin:8px 0 }
+  body.detail aside { flex:none; border-bottom:1px solid #e8e9ec }
+  body.detail :is(.caption,#list,#toggle),body:not(.detail) article { display:none }
+  body.detail #back { display:flex; color:#353b45 }
+  article { width:100%; padding:24px 20px; overflow:auto }
+  th,td { padding:9px 7px }
   .toolbar>[data-icon] { display:none }
   #copy { font-size:0; gap:0 }
   #copy:not(:has(svg)) { font-size:12px }

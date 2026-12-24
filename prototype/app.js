@@ -145,7 +145,11 @@ for (const [key,label] of Object.entries(kinds)) {
   const button = document.createElement('button')
   button.textContent = label
   button.value = key
-  button.onclick = () => { filter = key; drawList() }
+  button.onclick = () => {
+    filter = key
+    document.body.classList.remove('detail')
+    drawList()
+  }
   $('nav').append(button)
 }
 function resetFilters() {
@@ -189,6 +193,7 @@ function openDocument(index, detail = true) {
   }
   drawList()
   $('main').scrollTop = 0
+  $('article').scrollTop = 0
 }
 function openProject() {
   search.value = ''
@@ -198,7 +203,10 @@ function openProject() {
   openDocument(Math.max(0,index), false)
 }
 project.onchange = openProject
-search.oninput = drawList
+search.oninput = () => {
+  document.body.classList.remove('detail')
+  drawList()
+}
 $('#htmlView').onclick = () => showRaw(false)
 $('#rawView').onclick = () => showRaw(true)
 $('#back').onclick = () => document.body.classList.remove('detail')
