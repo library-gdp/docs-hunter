@@ -1,6 +1,6 @@
 # 렌더링 워커와 에이전트 SDK
 
-워커는 docs-hunter SDK의 `render`를 호출한다. SDK가 세션 생성, 단일 turn 시작, 종료 이벤트 대기와 정리를 소유한다. 업로드한 에이전트에게 후속 turn을 요청하지 않는다.
+워커는 [Agent API 명세](agent-api.md)에 따라 docs-hunter SDK의 `render`를 호출한다. SDK가 세션 생성, 단일 turn 시작, 종료 이벤트 대기와 정리를 소유한다. 업로드한 에이전트에게 후속 turn을 요청하지 않는다.
 
 ## 의존성 역전
 
