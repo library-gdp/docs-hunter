@@ -2,6 +2,11 @@
 
 이 저장소에서 작업하는 모든 코딩 에이전트(Claude Code, Codex, OpenCode 등)에 공통으로 적용되는 규칙.
 
+## docs-hunter 설계
+
+개발 전 [docs 디렉토리의 문서 목록](docs/AGENTS.md)에서 작업에 관련된 설계를 확인한다.
+동작이나 계약을 변경할 때는 관련 설계와 [화면 초안](prototype/index.html)도 함께 점검한다.
+
 ## Commit · PR 규칙
 
 - Turn이 끝날 때 Commit 가능한 변경사항이 있거나 Commit이 생겼다면, Commit → Push → PR 생성까지 수행한다.

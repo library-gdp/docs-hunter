@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>docs-hunter</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<aside>
+  <div id="explorer">
+    <header><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#ec552b"/>
+      <path d="M7 10l9-5 9 5-9 5zM7 16l9 5 9-5M7 22l9 5 9-5" fill="none" stroke="white" stroke-width="2.3" stroke-linejoin="round"/>
+    </svg>docs-hunter</header>
+    <label class="field"><span data-icon="repo"></span>
+      <select id="project" aria-label="프로젝트"></select>
+    </label>
+    <label class="field"><span data-icon="search"></span>
+      <input id="search" type="search" placeholder="문서 검색" aria-label="문서 검색"><kbd>/</kbd>
+    </label>
+    <nav aria-label="문서 유형"></nav>
+    <div class="caption"><span id="heading"></span><span id="count"></span></div>
+    <div id="list"></div>
+  </div>
+  <button id="toggle" aria-controls="explorer" aria-expanded="true" aria-label="사이드바 접기"><span data-icon="panel"></span></button>
+</aside>
+<main>
+  <div class="toolbar">
+    <button id="back">‹ 목록</button>
+    <span data-icon="repo"></span><span id="crumb"></span>
+    <button id="copy" aria-label="링크 복사"><span data-icon="link"></span>링크 복사</button>
+  </div>
+  <article>
+    <div id="type"></div>
+    <h1></h1>
+    <div id="meta"></div>
+    <div class="tabs">
+      <button id="htmlView"><span data-icon="book"></span>문서</button>
+      <button id="rawView"><span data-icon="code"></span>원문</button>
+    </div>
+    <section aria-live="polite"></section>
+  </article>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
