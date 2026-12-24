@@ -70,13 +70,28 @@ aside,#explorer { display:flex; flex-direction:column; min-height:0 }
 nav button { flex:1; justify-content:center; padding:7px 2px; white-space:nowrap }
 #toggle { flex:none; margin:12px 0; align-self:flex-end; width:36px; height:36px; justify-content:center; border:1px solid #dfe1e6; border-radius:7px; color:#505864 }
 #toggle span { display:flex }
-summary { cursor:pointer; padding:6px; font-weight:600; border-radius:6px }
+summary { cursor:pointer; padding:3px 6px; font-weight:600; border-radius:6px }
 summary:hover { background:#00000008 }
 summary svg { margin-right:7px; color:#65748c; fill:#e3e9f4 }
 details { margin-left:14px; border-left:1px solid #dfe3eb; padding-left:5px }
 #list>details { margin-left:0; border:0; padding:0 }
-#list details button { margin-left:18px; width:calc(100% - 18px); padding:7px }
-#list[data-view=source] small { margin-top:2px }
+#list .file { position:relative; display:flex; margin:0; padding:2px 8px; border-radius:6px }
+#list details .file { margin-left:18px; width:calc(100% - 18px) }
+.file b { display:block; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.file i { flex:none }
+.file:is(:hover,:focus-visible)::after {
+  content:attr(data-tooltip); position:absolute; z-index:1; top:100%; right:0;
+  width:max-content; max-width:100%; padding:6px 10px; border-radius:6px;
+  background:#282c34; color:white; font-size:12px; white-space:pre-line;
+  pointer-events:none; box-sizing:border-box; box-shadow:0 3px 10px #141d3026;
+}
+@supports (position-area:bottom) {
+  .file:is(:hover,:focus-visible) { anchor-name:--active-file }
+  .file:is(:hover,:focus-visible)::after {
+    position:fixed; inset:auto; position-anchor:--active-file;
+    top:anchor(bottom); right:anchor(right); position-try-fallbacks:flip-block;
+  }
+}
 .run { position:relative; padding:0 0 18px 16px; margin-left:7px; border-left:1px solid #d8dce4 }
 .run::before { content:""; position:absolute; top:6px; left:-5px; width:9px; height:9px; border-radius:50%; background:#778397; box-shadow:0 0 0 3px #f7f8fa }
 .run span { color:#69717e; font-size:12px }
