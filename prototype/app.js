@@ -17,7 +17,7 @@ function icon(name) {
 }
 document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon))
 
-const kinds = { source:'원본 관리', recent:'최근 문서', workflow:'일회성 검증' }
+const kinds = { source:'문서 관리', recent:'최근 문서', workflow:'작업별 문서' }
 const statusNames = { ready:'완료', rendering:'렌더링 중', queued:'대기 중', failed:'실패' }
 const messages = {
   rendering:'에이전트가 본문을 정리하고 있습니다. 원문을 먼저 읽을 수 있습니다.',
@@ -28,7 +28,7 @@ const messages = {
 const projects = {
   'library-gdp/docs-hunter': [
     {
-      title:'문서 업로드 워크플로 검증', runId:128, state:'ready', time:'2026-12-24T14:32',
+      title:'문서 업로드 워크플로 검증', folderPath:['검증 결과','종합'], runId:128, state:'ready', time:'2026-12-24T14:32',
       raw:'# 문서 업로드 워크플로 검증\n\n스테이징에서 Markdown 12건 제출. 전부 성공, 총 8.4초.\n- MCP 접수 12/12 0.3초\n- HTML 렌더링 12/12 7.6초\n- 웹 열람 12/12 0.5초\n\n## 재현 방법\n테스트 저장소에서 아래 명령 실행\n\n    npm run verify:upload -- --count 12',
       html:`<div class="summary"><b>${icon('check')}모든 검증 통과</b>문서 12건이 모두 정상적으로 처리되었습니다. 전체 소요 시간은 8.4초입니다.</div>
         <h2>검증 개요</h2><p>스테이징 환경에서 Markdown 문서 12건을 제출하고, MCP 접수부터 HTML 렌더링과 웹 열람까지 각 단계가 정상적으로 작동하는지 확인했습니다.</p>
@@ -43,13 +43,13 @@ const projects = {
       raw:'# MCP 도구 설계 가이드\n- list_folders: 하위 폴더 조회\n- upload_document: folderPath와 renderPrompt 지정 가능. 원문 접수 후 jobId와 url 반환\n- get_render_status: jobId로 상태 조회 (선택)',
       html:'<h2>저장 위치와 렌더링</h2><p><code>list_folders</code>로 하위 폴더를 확인하세요. 업로드할 때 <code>folderPath</code>로 저장 위치를, <code>renderPrompt</code>로 HTML 표현 규칙을 지정할 수 있습니다.</p><h2>원문 접수</h2><p><code>upload_document</code>는 원문을 저장한 뒤 작업 ID와 문서 링크를 반환합니다.</p><pre>jobId, url</pre><h2>상태 조회</h2><p>필요할 때만 <code>get_render_status</code>에 작업 ID를 전달하세요.</p>'
     },
-    { title:'에이전트 세션 종료 테스트', runId:127, state:'rendering', time:'2026-12-24T13:02', raw:'## 세션 종료\n시간 초과 후 남은 세션 0개' },
+    { title:'에이전트 세션 종료 테스트', folderPath:['검증 결과'], runId:127, state:'rendering', time:'2026-12-24T13:02', raw:'## 세션 종료\n시간 초과 후 남은 세션 0개' },
     { title:'프로젝트 식별 규칙', folderPath:['개발 가이드'], ref:'docs/project.md · f15a281', state:'ready', time:'2026-12-24T11:20',
       raw:'# 프로젝트 식별 규칙\n정식 저장소 이름을 사용한다. worktree 경로는 제외한다.',
       html:'<h2>저장소 기준으로 묶기</h2><p>정식 저장소 이름을 사용합니다. 프로젝트를 식별할 때 worktree 경로는 제외합니다.</p>' },
-    { title:'대용량 문서 렌더링 검증', runId:126, state:'failed', time:'2026-12-23T10:45', raw:'# 부하 테스트\n동시 요청 50건, 평균 응답 310ms' },
-    { title:'웹 뷰어 접근성 점검', runId:125, state:'queued', time:'2026-12-23T09:10', raw:'# 접근성\n키보드 탐색 확인 완료' },
-    { title:'접수 응답 확인', runId:128, state:'ready', time:'2026-12-24T14:28',
+    { title:'대용량 문서 렌더링 검증', folderPath:[], runId:126, state:'failed', time:'2026-12-23T10:45', raw:'# 부하 테스트\n동시 요청 50건, 평균 응답 310ms' },
+    { title:'웹 뷰어 접근성 점검', folderPath:[], runId:125, state:'queued', time:'2026-12-23T09:10', raw:'# 접근성\n키보드 탐색 확인 완료' },
+    { title:'접수 응답 확인', folderPath:['검증 결과','MCP'], runId:128, state:'ready', time:'2026-12-24T14:28',
       raw:'12건 모두 jobId 반환', html:'<p>12건 모두 작업 ID를 반환했습니다.</p>' },
     { title:'배포 체크리스트', folderPath:['운영'], ref:'ops/deploy.md · a91cdb2', state:'ready', time:'2026-12-23T16:10',
       raw:'- 워커 상태 확인', html:'<ul><li>워커 상태 확인</li></ul>' }
@@ -66,8 +66,8 @@ const list = $('#list')
 const names = Object.keys(projects)
 names.forEach(name => project.add(new Option(name, name)))
 const tasks = {128:'업로드 검증', 127:'세션 회수', 126:'렌더링 부하 테스트', 125:'웹 뷰어 접근성 점검'}
-const kind = doc => doc.folderPath ? 'source' : 'workflow'
-const headings = {source:'문서 탐색기', recent:'최근 접수순', workflow:'작업 타임라인'}
+const kind = doc => doc.runId == null ? 'source' : 'workflow'
+const headings = {source:'문서 탐색기', recent:'최근 접수순', workflow:'작업 탐색기'}
 const collapsed = new Set()
 let filter = 'source'
 let current
@@ -85,15 +85,30 @@ function documentButton(doc) {
   return button
 }
 
+function treeKey(doc, depth) {
+  return JSON.stringify([project.value, doc.runId, ...doc.folderPath.slice(0, depth)])
+}
+
 function drawTree(parent, docs, depth = 0) {
-  const groups = Map.groupBy(docs, doc => doc.folderPath[depth])
-  for (const name of [...groups.keys()].sort()) {
+  const taskRoot = depth === -1
+  const groups = Map.groupBy(docs, doc => taskRoot ? doc.runId : doc.folderPath[depth])
+  const names = [...groups.keys()]
+  // Workflow branches inherit the latest upload order of their documents.
+  if (kind(docs[0]) === 'source') names.sort()
+  for (const name of names) {
     if (name === undefined) continue
     const children = groups.get(name)
-    const key = JSON.stringify([project.value, ...children[0].folderPath.slice(0, depth + 1)])
+    const nextDepth = depth + 1
+    const key = treeKey(children[0], nextDepth)
     const folder = document.createElement('details')
     const label = document.createElement('summary')
-    label.innerHTML = icon('folder') + name
+    if (taskRoot) {
+      folder.className = 'run'
+      label.innerHTML = `${icon('workflow')}${tasks[name]} <span>#${name}</span>`
+    } else {
+      label.innerHTML = icon('folder')
+      label.append(name)
+    }
     folder.open = !!search.value.trim() || !collapsed.has(key)
     label.onclick = () => {
       if (!search.value.trim()) {
@@ -102,7 +117,7 @@ function drawTree(parent, docs, depth = 0) {
       }
     }
     folder.append(label)
-    drawTree(folder, children, depth + 1)
+    drawTree(folder, children, nextDepth)
     parent.append(folder)
   }
   for (const doc of groups.get(undefined) || []) parent.append(documentButton(doc))
@@ -123,18 +138,12 @@ function drawList() {
   if (!docs.length) {
     list.innerHTML = '<div class="empty">일치하는 문서가 없습니다.<button>검색 조건 초기화</button></div>'
     list.querySelector('button').onclick = resetFilters
-  } else if (filter === 'source') {
-    drawTree(list, docs)
-  } else if (filter === 'workflow') {
-    // The first occurrence of each run is its most recent matching upload.
-    for (const [id, items] of Map.groupBy(docs, doc => doc.runId)) {
-      const group = document.createElement('div')
-      group.className = 'run'
-      group.innerHTML = `<b>${tasks[id]} <span>#${id}</span></b>`
-      group.append(...items.map(documentButton))
-      list.append(group)
-    }
-  } else list.append(...docs.map(documentButton))
+  } else if (filter === 'recent') {
+    list.append(...docs.map(documentButton))
+  } else {
+    // Task roots sit one level above each task's relative folder path.
+    drawTree(list, docs, filter === 'workflow' ? -1 : 0)
+  }
 }
 for (const [key,label] of Object.entries(kinds)) {
   const button = document.createElement('button')
@@ -177,15 +186,15 @@ function openDocument(index, detail = true) {
   current = projects[project.value][index]
   document.body.classList.toggle('detail',detail)
   history.replaceState(null,'', '#' + project.selectedIndex + '-' + index)
-  const locationParts = current.folderPath || [tasks[current.runId]]
+  const locationParts = [...current.folderPath]
+  if (current.runId != null) locationParts.unshift(`${tasks[current.runId]} #${current.runId}`)
   $('#crumb').textContent = [project.value.split('/').pop(), ...locationParts, current.title].join(' / ')
   $('#type').innerHTML = icon(kind(current)) + kinds[kind(current)]
   $('h1').textContent = current.title
   $('#meta').innerHTML = icon('time') + current.time.replace('T',' ') + '　·　' + (current.ref || 'Run #' + current.runId)
   showRaw(false)
-  if (current.folderPath && !search.value.trim()) {
-    current.folderPath.forEach((_,i) => collapsed.delete(JSON.stringify([project.value, ...current.folderPath.slice(0,i+1)])))
-  }
+  if (current.runId != null) collapsed.delete(treeKey(current, 0))
+  current.folderPath.forEach((_,i) => collapsed.delete(treeKey(current, i + 1)))
   drawList()
   $('main').scrollTop = 0
   $('article').scrollTop = 0
