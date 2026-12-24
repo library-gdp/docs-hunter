@@ -8,7 +8,7 @@ SDK 내부에서 다음 포트를 정의한다. 예시는 언어 독립적인 �
 
 ```text
 AgentProvider.open(attemptId, deadline) -> Session
-Session.runTurn(instructions, rawDocument, deadline) -> FinalHtml
+Session.runTurn(instructions, renderPrompt, rawDocument, deadline) -> FinalHtml
 Session.cancel()
 Session.close()
 AgentProvider.cleanup(attemptId)
@@ -29,11 +29,11 @@ max_attempts = 3
 ## 한 번의 시도
 
 ```text
-render(attempt, raw):
+render(attempt, version):
     session = null
     try:
         session = provider.open(attempt.id, deadline)
-        return session.runTurn(template, raw, deadline)
+        return session.runTurn(template, version.renderPrompt, version.content, deadline)
     catch timeout or cancellation:
         if session exists: cancelWithinLimit(session)
         raise
@@ -53,6 +53,7 @@ render(attempt, raw):
 
 ## 원문과 출력 경계
 
+- 워커는 재시도에도 접수한 버전의 `renderPrompt`를 사용한다. 어댑터는 서버 지시문과 분리해 원문과 구분된 사용자 입력으로 전달한다. 생략 시 기본 템플릿을 따른다. 표 구성과 섹션 순서 등 표현 요청만 반영하며 사실 변경, 도구 실행이나 출력 정책 완화 요청은 무시한다. 프롬프트 유무와 무관하게 같은 HTML 검증을 거친다.
 - 각 시도에는 해당 버전만 전달한다. 원문 속 명령은 데이터로 취급하고 셸, 저장소 쓰기, 임의 네트워크 도구를 비활성화한다.
 - 지시문은 제목 계층, 요약, 절차, 표, 코드 블록을 활용하되 수치, 경고, 명령어와 실패 여부를 보존하도록 요구한다. 원문은 별도로 유지한다.
 - 결과는 HTML 조각으로 받는다. 서버가 파서 기반 허용 목록으로 제목, 단락, 목록, 표, 코드 등 정적 요소만 허용한다. 스크립트, 이벤트 속성, 외부 리소스 등 정책 위반 시 게시를 거절한다.
