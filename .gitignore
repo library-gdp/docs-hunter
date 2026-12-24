@@ -5,3 +5,16 @@
 
 # SDD workflow run records; local to each developer.
 /runs/
+
+# Local links created by script/setup-agent-links.sh
+/.agents/skills
+/.claude/skills
+/.claude/rules
+/.claude/agents
+/.claude/commands
+/.claude/settings.json
+/.codex/rules/guardrails.rules
+/.opencode/commands
+/.mcp.json
+/CLAUDE.md
+/opencode.json
