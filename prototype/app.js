@@ -75,17 +75,12 @@ let current
 function documentButton(doc) {
   const button = document.createElement('button')
   button.setAttribute('aria-current', current === doc)
-  if (filter === 'source') {
-    const date = doc.time.replace('T',' ')
-    button.className = 'file'
-    button.innerHTML = `${icon('source')}<b></b><i class="${doc.state}"></i>`
-    button.querySelector('b').textContent = doc.title
-    button.dataset.tooltip = `${doc.title}\n${date} · ${statusNames[doc.state]}`
-    button.setAttribute('aria-label', `${doc.title}, ${date}, ${statusNames[doc.state]}`)
-  } else {
-    button.innerHTML = `<b>${icon(kind(doc))}${doc.title}</b>
-      <small><i class="${doc.state}"></i>${statusNames[doc.state]} · ${doc.time.slice(5).replace('T',' ')}</small>`
-  }
+  const date = doc.time.replace('T',' ')
+  button.className = 'file'
+  button.innerHTML = `${icon(kind(doc))}<b></b><i class="${doc.state}"></i>`
+  button.querySelector('b').textContent = doc.title
+  button.dataset.tooltip = `${doc.title}\n${date} · ${statusNames[doc.state]}`
+  button.setAttribute('aria-label', `${doc.title}, ${date}, ${statusNames[doc.state]}`)
   button.onclick = () => openDocument(projects[project.value].indexOf(doc))
   return button
 }
