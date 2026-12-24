@@ -5,5 +5,6 @@
 1. [제품 요구사항과 화면 흐름](requirements.md) — 사용자, 문서 유형, 웹 열람, 수용 테스트
 2. [시스템과 MCP 계약](architecture.md) — 원격 접수, 프로젝트 식별, 버전 및 작업 저장
 3. [렌더링 워커와 에이전트 SDK](rendering.md) — 의존성 방향, 설정, 세션 회수, HTML 게시
+4. [기능정의서](functional-specification.md) — 유형별 접수 규칙, 웹 동작, 상태별 처리와 수용 시나리오
 
 문서를 추가하거나 이동하면 이 목록을 갱신한다. 상태 이름을 바꿀 때는 MCP 응답, 워커 전이와 [프로토타입](../prototype/index.html)의 표시를 함께 확인한다.
