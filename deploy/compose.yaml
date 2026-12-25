@@ -33,7 +33,7 @@ services:
     init: true
     restart: unless-stopped
     user: node
-    working_dir: /srv/packages/worker
+    working_dir: /srv/apps/worker
     command: ["node", "--import", "tsx", "src/main.ts"]
     networks: [default, codex-api]
     volumes: *config

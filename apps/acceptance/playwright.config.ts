@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
 const local = process.env.E2E_EXTERNAL !== '1'
-const ports = { auth: 14000, mcp: 14001, web: 13000 }
+const ports = { mcp: 14001, web: 13000 }
 export default defineConfig({
   workers: 1,
   timeout: 150_000,

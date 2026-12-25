@@ -24,7 +24,6 @@ function run(cwd, args) {
   })
 }
 
-run('packages/auth', ['--import', 'tsx', 'src/server.ts'])
 run('apps/mcp', ['--import', 'tsx', 'src/server.ts'])
 run('apps/web', ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1'])
 run('.', ['gateway.mjs'])

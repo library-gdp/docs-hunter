@@ -12,7 +12,7 @@
 
 ## 구현 위치
 
-[Compose](../deploy/compose.yaml)는 앱, 워커, Codex를 실행한다. 앱과 워커는 `DATABASE_URL`로 기존 PostgreSQL에 연결한다. [Dockerfile](../deploy/Dockerfile)은 Node.js 24.20.0 기반이며 앱에서 SDK 의존성을 제외한다. [워커](../packages/worker/src/gateway.ts)는 DB 작업과 검증을 담당한다. [게이트웨이](../apps/codex/src/server.ts)는 [Codex 어댑터](../apps/codex/src/codex.ts)와 [셸 래퍼](../apps/codex/src/codex-exec.sh)로 네이티브 CLI를 호출한다. [공통 렌더러](../packages/renderer/src/index.ts)가 기한, 오류와 전송 스키마를 정의한다.
+[Compose](../deploy/compose.yaml)는 앱, 워커, Codex를 실행한다. 앱과 워커는 `DATABASE_URL`로 기존 PostgreSQL에 연결한다. [Dockerfile](../deploy/Dockerfile)은 Node.js 24.20.0 기반이며 앱에서 SDK 의존성을 제외한다. [워커](../apps/worker/src/gateway.ts)는 DB 작업과 검증을 담당한다. [게이트웨이](../apps/codex/src/server.ts)는 [Codex 어댑터](../apps/codex/src/codex.ts)와 [셸 래퍼](../apps/codex/src/codex-exec.sh)로 네이티브 CLI를 호출한다. [공통 렌더러](../packages/renderer/src/index.ts)가 기한, 오류와 전송 스키마를 정의한다.
 
 ## 공식 기능과 버전 제약
 
@@ -156,7 +156,7 @@ sequenceDiagram
 | 중복 POST 또는 취소와 실행의 순서 역전 | 실행 전에 ID를 원자적으로 등록한다. 완료·취소한 ID는 요청이 뒤늦게 도착할 수 있는 기간(5분) 동안 보관하고 추가 턴을 거절한다. |
 | 워커 종료, 임대 상실, 시간 초과 | 워커는 가능한 경우 DELETE를 보낸다. 게이트웨이도 응답 전 연결 유실과 독립 타이머로 해당 실행을 중단한다. |
 | 게이트웨이 종료 또는 응답 유실 | 동일 POST를 자동 재전송하지 않는다. 일시 장애로 분류하고 워커만 새 시도 ID로 재시도한다. 재시작을 넘는 모델 호출의 정확히 한 번 실행은 보장하지 않는다. |
-| 정리 실패 | [기존 큐](../packages/worker/src/queue.ts)가 공급자와 시도 ID로 10초 간격의 재회수를 담당한다. 이전 시도의 정리가 새 시도에 영향을 주지 않아야 한다. |
+| 정리 실패 | [기존 큐](../apps/worker/src/queue.ts)가 공급자와 시도 ID로 10초 간격의 재회수를 담당한다. 이전 시도의 정리가 새 시도에 영향을 주지 않아야 한다. |
 | 늦은 결과 또는 위험한 HTML | 워커가 기존 임대·시도 번호 조건과 HTML 검증을 유지한다. 만료된 결과는 게시하지 않으며 허용되지 않은 HTML은 재시도하지 않는다. |
 
 기본 최대 시도 횟수는 3회다. 게이트웨이 장애가 지속되면 새 작업 선점을 일시 중지하고 준비 상태를 다시 확인한다. 작업 회수 루프는 계속 동작해야 한다.

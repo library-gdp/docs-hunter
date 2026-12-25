@@ -8,13 +8,12 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { Pool } from 'pg'
 import { expect, it, vi } from 'vitest'
-import { issuer } from '../../../packages/auth/src/issuer'
-import { tokens } from '../../../packages/auth/src/tokens'
+import { issuer } from '@hunter/auth/issuer'
 import { createMcp } from './app'
 
 const cfg = {
   web: 'https://docs.example', issuer: 'https://auth.example',
-  mcp: 'https://docs.example/mcp', port: 4000,
+  mcp: 'https://docs.example/mcp',
 }
 const clientMetadataUrl = 'https://client.example/app.json'
 const redirectUrl = 'http://127.0.0.1:8912/callback'
@@ -43,7 +42,7 @@ const pg = process.env.TEST_DATABASE_URL
 it.skipIf(!pg)('connects via SDK HTTPS client metadata and S256 approval without registration', async () => {
   const schema = 'metadata_' + crypto.randomUUID().replaceAll('-', '')
   const db = new Pool({ connectionString: pg, options: '-c search_path=' + schema })
-  const server = issuer(db, cfg, tokens(db, cfg))
+  const server = issuer(db, cfg)
   const auth = createAuth(cfg, db)
   const url = new URL(cfg.mcp)
   const mcp = createMcp(auth, new DocumentService(db, cfg.web), url, 1024)

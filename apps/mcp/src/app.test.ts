@@ -10,7 +10,7 @@ import { createMcp } from './app'
 
 const cfg = {
   web: 'https://docs.example', issuer: 'https://auth.example',
-  mcp: 'https://docs.example/mcp', port: 4000,
+  mcp: 'https://docs.example/mcp',
 }
 const identity = { userId: 'user', realm: 'test', scopes: ['read'], tokenId: 'token' }
 

@@ -5,9 +5,16 @@ import type { Pool } from 'pg'
 import { authenticate, type Config, hash, random } from './common'
 import { client, register } from './clients'
 import { cookie, esc, page, secureHeaders } from './browser'
-import type { Grant, Tokens } from './tokens'
+import { type Grant, tokens } from './tokens'
 
-export function issuer(db: Pool, cfg: Config, api: Tokens) {
+export async function expireAuthRecords(db: Pool) {
+  for (const table of ['auth_flows', 'auth_codes', 'auth_logins'])
+    await db.query(`delete from ${table} where expires<=now()`)
+  await db.query('delete from auth_throttle where until_at<=now()')
+}
+
+export function issuer(db: Pool, cfg: Config) {
+  const api = tokens(db, cfg)
   const app = new Hono()
   app.use(
     '*',

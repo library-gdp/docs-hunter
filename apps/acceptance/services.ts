@@ -47,7 +47,7 @@ function proxy(tls: ReturnType<typeof certificate>, auth: boolean) {
     const target = request(
       {
         hostname: '127.0.0.1',
-        port: process.env.E2E_EXTERNAL === '1' ? 18870 : auth ? 14000 : mcp ? 14001 : 13000,
+        port: process.env.E2E_EXTERNAL === '1' ? 18870 : !auth && mcp ? 14001 : 13000,
         method: req.method,
         path: req.url,
         headers: { ...req.headers, 'x-forwarded-proto': 'https' },
@@ -77,17 +77,20 @@ export const test = base.extend<{ startWorker: () => void }>({
       for (const url of [
         web,
         web + '/.well-known/oauth-protected-resource/mcp',
-        issuer + '/.well-known/oauth-authorization-server',
       ]) {
         await expect.poll(async () => (await fetch(url)).status, { message: url }).toBe(200)
       }
+      const discovery = await fetch(issuer + '/.well-known/oauth-authorization-server')
+      expect(discovery.status).toBe(200)
+      expect(await discovery.json()).toMatchObject({ issuer })
+      expect((await fetch(web + '/authorize')).status).toBe(404)
       await use(() => {
         if (process.env.E2E_EXTERNAL === '1') {
           if (!process.env.E2E_WORKER_START) throw new Error('E2E_WORKER_START required')
           execFileSync(process.env.E2E_WORKER_START, { cwd: '../..', stdio: 'inherit' })
         } else {
           worker = spawn(process.execPath, ['--import', 'tsx', 'test/mock.ts'], {
-            cwd: '../../packages/worker',
+            cwd: '../worker',
             stdio: 'inherit',
             env: { ...process.env, DATABASE_URL: database, CONFIG_PATH: resolve('fixtures.yaml') },
           })

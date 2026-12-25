@@ -158,11 +158,45 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  apps/worker:
+    dependencies:
+      '@hunter/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
+      node-pg-migrate:
+        specifier: 9.0.1
+        version: 9.0.1(@types/pg@8.23.1)(pg@8.23.1)
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: 4.23.16
+        version: 4.23.16
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/auth:
     dependencies:
-      '@hono/node-server':
-        specifier: 2.2.0
-        version: 2.2.0(hono@5.0.5)
       hono:
         specifier: 5.0.5
         version: 5.0.5
@@ -232,43 +266,6 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
-
-  packages/worker:
-    dependencies:
-      '@hunter/renderer':
-        specifier: workspace:*
-        version: link:../renderer
-      node-pg-migrate:
-        specifier: 9.0.1
-        version: 9.0.1(@types/pg@8.23.1)(pg@8.23.1)
-      parse5:
-        specifier: 8.1.1
-        version: 8.1.1
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
-      tsx:
-        specifier: 4.23.16
-        version: 4.23.16
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.5
-        version: 24.19.5
-      '@types/pg':
-        specifier: 8.23.1
-        version: 8.23.1
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: 5.1.2
-        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
 packages:
 
