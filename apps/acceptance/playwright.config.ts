@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
 const local = process.env.E2E_EXTERNAL !== '1'
-const ports = { mcp: 4001, web: 3000 }
+const ports = { mcp: 14001, web: 13000 }
 export default defineConfig({
   workers: 1,
   timeout: 150_000,
@@ -15,7 +15,7 @@ export default defineConfig({
         env: {
           DATABASE_URL: process.env.TEST_DATABASE_URL ?? '',
           CONFIG_PATH: resolve('fixtures.yaml'),
-          PORT: '3000',
+          PORT: String(port),
         },
       }))
     : [],

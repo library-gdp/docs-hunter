@@ -90,6 +90,25 @@ pipeline {
         archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true
       }
     }
+    stage('Deploy Production') {
+      agent {
+        docker {
+          image 'node:24.20.0-bookworm'
+          reuseNode true
+          // OpenSSH needs a passwd entry for the Jenkins agent UID.
+          args '--add-host=host.docker.internal:host-gateway -v /etc/passwd:/etc/passwd:ro'
+        }
+      }
+      steps {
+        withCredentials([
+          usernamePassword(credentialsId: 'docs-hunter-prod-postgres', usernameVariable: 'POSTGRES_USER', passwordVariable: 'POSTGRES_PASSWORD'),
+          sshUserPrivateKey(credentialsId: 'docs-hunter-prod-ssh', keyFileVariable: 'PROD_KEY', usernameVariable: 'PROD_USER'),
+          file(credentialsId: 'docs-hunter-prod-known-hosts', variable: 'PROD_KNOWN_HOSTS')
+        ]) {
+          sh 'bash deploy/production.sh'
+        }
+      }
+    }
   }
   post {
     cleanup {

@@ -42,7 +42,7 @@ ChatGPT로 로그인한다. 해당 계정으로 `pnpm --filter @hunter/codex sta
 
 Linux에서 Docker Engine 25 이상, Compose 2.24.4 이상, Bash, OpenSSL을 준비한다.
 저장소 루트에서 위 버전의 Node.js와 pnpm으로 다음을 실행한다. 호스트의
-8870, 4443, 4444 포트가 비어 있어야 한다.
+18870, 15432, 14443, 14444 포트가 비어 있어야 한다.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -65,21 +65,29 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시한다. Folder Properties와 전역 자격 증명 설정은
 [Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
 
-[별도 운영 배포·복구 절차](deploy/README.md#별도-운영-배포-절차)에 따라 수동 배포 시
-[compose.yaml](deploy/compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
+게시 직후 CD 컨테이너가 같은 Jenkins 노드의 호스트 OS에 SSH로 접속해 [운영 배포와 스모크 테스트](deploy/README.md#운영-배포-절차)를 자동 실행한다.
+최초 설치와 기존 DB 분리는 수동으로 진행한다. [설정 파일](docs-hunter.yaml)은 운영 호스트에 둔다.
 설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
 
-운영 컨테이너는 네 개다. PostgreSQL은 `127.0.0.1:22574`에 연결하며 앱은 내부 주소
-`db:5432`를 사용한다. 두 HTTPS 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
+운영 Compose는 앱, 워커, Codex 세 컨테이너를 실행한다. 앱과 워커는 기존 외부 Docker 네트워크 `docs-hunter-net`을 통해 독립 PostgreSQL 컨테이너에 연결한다.
+두 HTTPS 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
 `app`은 문서 도메인의 `/mcp`와 `/.well-known/oauth-protected-resource/mcp`를 MCP로 보낸다.
 웹은 문서 화면과 API를 제공하고, `auth.issuer` 도메인에서는 OAuth 메타데이터, 인가, 등록, 토큰 요청만 처리한다.
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
 Codex의 모델·인증 통신용 네트워크에는 다른 서비스를 연결하지 않는다. 신뢰하는 단일 호스트에서만 사용한다.
 
-배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`), URL에 사용할 수 있는 `POSTGRES_PASSWORD`(최초 1회 `openssl rand -hex 32`로
-생성 후 보관)를 설정한다. 다른 설정 파일은 `CONFIG_FILE`로 지정한다.
+Jenkins 배포에서는 [Folder Properties와 DB 자격 증명](deploy/README.md#5-운영-postgresql-자격-증명)으로 접속 문자열을 자동 생성한다.
+수동 배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`)와 `DATABASE_URL`을 설정한다.
+PostgreSQL에 전용 데이터베이스와 마이그레이션 권한이 있는 계정을 준비한다. 주소는 앱과 워커 컨테이너에서
+접속할 수 있어야 한다. 컨테이너의 `localhost`는 컨테이너 자신을 가리킨다. 암호의 특수 문자는 URL 인코딩한다.
+
+```dotenv
+DATABASE_URL=postgresql://hunter:password@docs-hunter-postgres:5432/hunter
+```
+
+다른 설정 파일은 `CONFIG_FILE`로 지정한다.
 앱과 워커의 node 사용자(UID 1000)가 이 파일을 읽을 수 있어야 한다.
 
 호스트에서 Codex 전용 비루트 계정으로 아래 값을 준비한다. CLI는 이미지에 포함된다.
@@ -99,13 +107,11 @@ codex login status
 배포 셸에 위 세 변수를 설정한다. Compose는 Codex에만 로그인 디렉터리를 읽기·쓰기로 연결한다.
 디렉터리 권한을 0700으로 유지한다. 재인증 시 워커와 Codex를 순서대로 중지하고 같은 전용 계정으로
 로그인을 갱신한 다음 아래 기동 순서를 따른다. 기존 설치 전환 시 [배포 안내](deploy/README.md)를 먼저 확인한다.
-동일한 Compose 프로젝트 이름을 유지해야 기존 PostgreSQL 볼륨을 다시 사용한다.
 
 ```bash
 set -e
 export COMPOSE_PROJECT_NAME=docs-hunter
-docker compose pull db app codex
-docker compose up -d --wait db
+docker compose pull app codex
 docker compose run --rm --no-deps --user node app pnpm migrate
 docker compose up -d --no-deps --wait codex
 docker compose up -d --no-deps --wait app worker

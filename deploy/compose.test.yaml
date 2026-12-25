@@ -1,6 +1,24 @@
 services:
   db:
-    ports: !override ["127.0.0.1::5432"]
+    image: postgres:17-alpine
+    ports: ["127.0.0.1:15432:15432"]
+    environment:
+      PGPORT: "15432"
+      POSTGRES_USER: hunter
+      POSTGRES_DB: hunter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hunter", "-d", "hunter"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+  app:
+    ports: !override ["127.0.0.1:18870:8870"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: &test-url postgres://hunter:${POSTGRES_PASSWORD:?required}@db:15432/hunter
   codex: !reset null
   worker:
     command: ["node", "--import", "tsx", "test/mock.ts"]
@@ -9,4 +27,9 @@ services:
       db:
         condition: service_healthy
     environment:
+      DATABASE_URL: *test-url
       CODEX_GATEWAY_URL: !reset null
+
+# Keep acceptance services on their own project network.
+networks: !override
+  default: {}

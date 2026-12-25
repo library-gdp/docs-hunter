@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# Jenkins supplies the same connection to both releases during cutover.
+database_url=
+if [[ ${1:-} == --database-stdin ]]; then
+  IFS= read -r database_url
+  [[ $database_url == postgresql://?* ]]
+fi
 root=${RELEASE_ROOT:-/srv/docs-hunter}
 cd "$root"
 exec 9>deploy.lock
@@ -15,14 +21,18 @@ case ${RECOVERY:?} in
       echo 'Previous Compose uses separate services. Manual cutover required. See deploy/README.md.' >&2
       exit 1
     fi
+    if ! grep -Fq '${DATABASE_URL:' "$previous/compose.yaml"; then
+      echo 'Previous Compose manages PostgreSQL. Manual cutover required. See deploy/README.md.' >&2
+      exit 1
+    fi
     ;;
   *) echo 'Schema compatibility unverified. Stop for manual recovery planning.' >&2; exit 1 ;;
 esac
 
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/deploy/{images.env,compose.yaml,smoke.mjs} "$candidate/"
-# Image names in the agent environment would override the pinned release.
-unset APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
+# Database and image settings in the agent environment would override the pinned release.
+unset DATABASE_URL APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
 grep -Eq '^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
 grep -Eq '^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
 [[ $(wc -l < "$candidate/images.env") == 3 ]]
@@ -30,6 +40,9 @@ grep -Eq '^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.e
 compose() {
   local release=$1
   shift
+  if [[ -n $database_url ]]; then
+    local -x DATABASE_URL="$database_url"
+  fi
   docker compose -p docs-hunter -f "$release/compose.yaml" --env-file "$root/production.env" \
     --env-file "$release/images.env" "$@"
 }
@@ -49,9 +62,20 @@ activate() {
 idle() {
   # The operator blocks incoming writes during cutover. Check again after stop
   # to catch a claim racing the first check in the old PID namespace.
-  [[ $(compose "$1" exec -T db psql -U hunter -d hunter -Atc \
-    "SELECT NOT EXISTS (SELECT FROM jobs WHERE status='rendering')
-        AND NOT EXISTS (SELECT FROM render_attempts WHERE cleanup_at IS NOT NULL)") == t ]]
+  compose "$candidate" run --rm --no-deps --pull never -T -w /srv/packages/data app node --input-type=module <<'JS'
+import pg from 'pg'
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
+await client.connect()
+try {
+  const { rows } = await client.query(`
+    SELECT EXISTS (SELECT FROM jobs WHERE status='rendering')
+        OR EXISTS (SELECT FROM render_attempts WHERE cleanup_at IS NOT NULL) AS busy
+  `)
+  if (rows[0].busy) process.exitCode = 1
+} finally {
+  await client.end()
+}
+JS
 }
 recover() {
   trap - EXIT
@@ -74,17 +98,16 @@ if [[ $RECOVERY == compatible ]]; then
     compose "$previous" pull app
   fi
 fi
-compose "$candidate" pull db app codex
-compose "$candidate" up -d --no-recreate --wait --wait-timeout 120 db
+compose "$candidate" pull app codex
 compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
 if [[ $RECOVERY == compatible ]]; then
-  idle "$previous" || { echo 'Drain active jobs and pending cleanup first.' >&2; exit 1; }
+  idle || { echo 'Drain active jobs and pending cleanup first.' >&2; exit 1; }
   if split_release "$previous"; then
     compose "$previous" stop worker
   else
     compose "$previous" stop app
   fi
-  if ! idle "$previous"; then
+  if ! idle; then
     activate "$previous"
     exit 1
   fi

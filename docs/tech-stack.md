@@ -16,8 +16,8 @@
 | 인증 | [oidc-provider](https://github.com/panva/node-oidc-provider) 후보, PostgreSQL 저장 어댑터 | Web과 MCP가 하나의 인증 서버를 사용한다. 아래 호환성 검증을 통과한 뒤 채택한다. |
 | 렌더링 | Node.js 워커, Codex, [OpenAI Codex SDK](https://developers.openai.com/codex/sdk/) (`@openai/codex-sdk`), parse5 | Codex 어댑터가 SDK로 문서별 HTML을 생성하고 워커가 게시 전에 검증한다. |
 | 테스트 | Vitest, Playwright | 실제 PostgreSQL과 모의 공급자로 장애 복구를 재현하고 브라우저에서 화면 흐름을 확인한다. |
-| CI/CD | Jenkins Pipeline | 코드 검증부터 이미지 빌드와 게시까지 한 파이프라인에서 추적한다. |
-| 배포 | Docker Compose | DB(22574)와 웹·인증·MCP·워커 통합 앱(8870)을 두 컨테이너로 실행한다. |
+| CI/CD | Jenkins Pipeline | 코드 검증부터 이미지 게시와 운영 배포까지 한 파이프라인에서 추적한다. |
+| 배포 | Docker Compose | 앱(8870), 워커, Codex를 실행하고 기존 PostgreSQL에 연결한다. |
 
 ## 실행 구조와 데이터 흐름
 
@@ -53,6 +53,6 @@
 
 1. **검증** — Jenkins가 `docker-host` 노드의 [단계별 일회성 컨테이너](jenkins-pipeline.md)에서 작업 공간을 공유한다. Node 컨테이너에서 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
 2. **빌드와 통합 테스트** — OAuth를 제공하는 Next.js, MCP 서버, 워커를 포함한 앱 이미지와 Codex 이미지를 빌드한다. 임시 Compose 환경에서 마이그레이션을 적용하고 모의 공급자로 Playwright 수용 테스트를 실행한다.
-3. **이미지 게시** — [일반 Pipeline `docs-hunter/CI`](../deploy/README.md#jenkins-준비)가 `main`에서 테스트를 통과하면 Docker Hub의 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시하고 각 이미지의 다이제스트를 기록한다. 여기서 Jenkins 파이프라인이 종료된다.
-4. **별도 운영 배포** — 승인 후 배포 호스트에서 Compose로 같은 이미지를 내려받는다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL 데이터는 영속 볼륨에 보관한다.
-5. **배포 확인과 복구** — 서비스 상태와 테스트 문서의 접수·렌더링·열람을 확인한다. 실패하면 배포를 실패로 기록하고 DB 스키마와 호환되는 이전 이미지으로 복구한다. 호환되지 않는 변경은 배포 전에 별도 데이터 복구 절차를 마련한다.
+3. **이미지 게시** — [일반 Pipeline `docs-hunter/CI`](../deploy/README.md#jenkins-준비)가 `main`에서 테스트를 통과하면 Docker Hub의 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시하고 각 이미지의 다이제스트를 기록한다.
+4. **운영 배포** — 게시 직후 Jenkins가 SSH로 연결한 배포 호스트에서 Compose로 같은 이미지를 내려받는다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL은 앱 배포와 독립적으로 관리한다.
+5. **배포 확인과 복구** — 서비스 상태와 테스트 문서의 접수·렌더링·열람을 확인한다. 실패하면 배포를 실패로 기록하고 DB 스키마와 호환되는 이전 이미지로 복구한다. 호환되지 않는 변경은 배포 전에 별도 데이터 복구 절차를 마련한다.

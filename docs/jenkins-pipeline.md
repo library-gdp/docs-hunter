@@ -1,10 +1,10 @@
 # Jenkins 파이프라인 실행 흐름
 
-Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 앱과 Codex 이미지를 빌드한 뒤, 앱 이미지로 인수 테스트를 통과하면 두 이미지를 Docker Hub에 게시하고 산출물을 보관한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
+Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 앱과 Codex 이미지를 빌드한 뒤, 앱 이미지로 인수 테스트를 통과하면 두 이미지를 Docker Hub에 게시하고 산출물을 보관한다. 이어서 [운영 배포와 스모크 테스트](../deploy/README.md#운영-배포-절차)를 자동 실행한다.
 
 ## 실행 환경과 단계 간 공유
 
-Jenkins Controller가 파이프라인 실행을 조율한다. 전역 `agent { label 'docker-host' }`가 작업 노드를 선택하고 Jenkins가 저장소를 체크아웃한다. 각 단계의 Docker Agent는 `reuseNode true`로 같은 노드와 작업 공간을 사용한다. **단계가 바뀌면 컨테이너는 교체된다.** 다음 단계에 필요한 파일은 작업 공간에, 서비스 이미지는 호스트 Docker 데몬에 남는다.
+Jenkins Controller가 파이프라인 실행을 조율한다. 전역 `agent { label 'docker-host' }`가 작업 노드를 선택하고 Jenkins가 저장소를 체크아웃한다. 모든 단계의 Docker Agent는 `reuseNode true`로 같은 노드와 작업 공간을 사용한다. **단계가 바뀌면 컨테이너는 교체된다.** 다음 단계에 필요한 파일은 작업 공간에, 서비스 이미지는 호스트 Docker 데몬에 남는다.
 
 | 순서 | 단계 | 실행 이미지 | 다음 단계에 전달하거나 보관하는 결과 |
 | --- | --- | --- | --- |
@@ -13,8 +13,9 @@ Jenkins Controller가 파이프라인 실행을 조율한다. 전역 `agent { la
 | 3 | Images | `docker:29-cli` | 호스트에 빌드한 앱 및 Codex 이미지 |
 | 4 | Mock acceptance | `mcr.microsoft.com/playwright:v1.66.0-noble` | 같은 이미지로 실행한 인수 테스트 결과 |
 | 5 | Publish | `docker:29-cli` | 레지스트리 이미지와 Jenkins 보관 파일 |
+| 6 | Deploy Production | `node:24.20.0-bookworm` | 운영 릴리스와 스모크 결과 |
 
-모든 단계에서 `CI=true`이고 `HOME`은 작업 공간의 `.ci-home`이다. Prepare 이후 각 컨테이너는 호스트의 `/var/run/docker.sock`을 마운트하고 `DOCKER_GID`로 소켓 접근 권한을 얻는다. Verify와 Mock acceptance는 `--network host`를 사용해 호스트의 루프백 주소에 열린 테스트 포트로 접속한다. 소켓 권한, 작업 공간 경로, 테스트 포트와 폴더 설정은 [Jenkins 준비](../deploy/README.md#jenkins-준비)를 따른다.
+모든 단계에서 `CI=true`이고 `HOME`은 작업 공간의 `.ci-home`이다. Verify부터 Publish까지 각 컨테이너는 호스트의 `/var/run/docker.sock`을 마운트하고 `DOCKER_GID`로 소켓 접근 권한을 얻는다. Verify와 Mock acceptance는 `--network host`를 사용해 호스트의 루프백 주소에 열린 테스트 포트로 접속한다. 소켓 권한, 작업 공간 경로, 테스트 포트와 폴더 설정은 [Jenkins 준비](../deploy/README.md#jenkins-준비)를 따른다.
 
 ## 1. Prepare — 공용 도구 준비
 
@@ -45,7 +46,7 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 [deploy/compose-test.sh](../deploy/compose-test.sh)는 `SKIP_BUILD=1`로 Images 단계의 결과를 그대로 사용한다.
 
 1. 빌드마다 임의의 Compose 프로젝트 이름과 DB 암호를 만든다. [기본 Compose 설정](../deploy/compose.yaml)에 [테스트 설정](../deploy/compose.test.yaml)을 적용하고 [테스트용 YAML](../apps/acceptance/fixtures.yaml)을 마운트한다.
-2. 별도의 PostgreSQL을 시작해 마이그레이션을 실행하고 통합 앱의 8870 포트에서 웹, 인증, MCP가 준비될 때까지 기다린다.
+2. 테스트 설정에만 정의된 임시 PostgreSQL을 시작해 마이그레이션을 실행하고 호스트의 18870 포트에서 웹, 인증, MCP가 준비될 때까지 기다린다.
 3. [Playwright 인수 테스트](../apps/acceptance/README.md)가 문서를 접수하고 처리 대기 중인 원문을 확인한다. 이 시점에 `E2E_WORKER_START`로 같은 스크립트를 다시 호출해 모의 공급자를 쓰는 worker를 시작한다. 워커가 처리하기 전과 후의 문서 상태를 순서대로 검사할 수 있다.
 4. 스크립트 종료 시 `docker compose down -v --remove-orphans`로 테스트 컨테이너와 네트워크, 볼륨을 정리한다.
 
@@ -61,6 +62,16 @@ Publish의 `withCredentials` 블록에서만 전역 자격 증명 `gdp-docker-co
 - [deploy/compose.yaml](../deploy/compose.yaml)은 해당 커밋에서 이 변수를 참조하는 서비스 구성이다.
 
 게시 도중 실패하면 이미 푸시한 이미지가 레지스트리에 남을 수 있다. 두 이미지가 모두 게시됐는지 확인할 때는 해당 빌드의 성공 여부와 보관된 `images.env`를 함께 확인한다.
+
+## 6. Deploy Production
+
+CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실행한다. Folder Properties의 `PROD_HOST`와 `PROD_PORT`로 SSH 연결한다. 같은 노드의 호스트 OS에 접속하려면 `PROD_HOST=host.docker.internal`과 실제 SSH 포트를 지정한다. Jenkinsfile이 이 별칭을 Docker의 host-gateway에 연결한다. 배포용 Docker Compose 명령은 호스트의 운영 계정으로 실행한다.
+
+Publish 성공 직후 승인 없이 [production.sh](../deploy/production.sh)를 실행한다. 체크아웃한 HEAD가 빌드 시 가져온 origin/main과 같고 images.env에 같은 커밋과 빌드 번호가 기록돼 있어야 한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
+
+이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. SSH 표준 입력으로 접속 문자열을 먼저 전송하고 이어서 배포 파일을 전송한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
+
+운영 호스트의 임시 디렉터리에 images.env, compose.yaml, deploy.sh, smoke.mjs를 전송한다. [deploy.sh](../deploy/deploy.sh)가 기존 PostgreSQL에 마이그레이션을 실행하고 서비스를 갱신한다. 스모크 성공 후에만 current가 바뀐다. 원격 명령이 실패하면 빌드도 실패한다. 이미 게시한 이미지와 보관한 파일은 유지된다.
 
 ## 실패와 종료 처리
 

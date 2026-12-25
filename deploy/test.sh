@@ -9,7 +9,7 @@ cp -r deploy "$temp/"
 cd "$temp"
 export RELEASE_ROOT=$temp/host PATH=$temp:$PATH
 mkdir "$RELEASE_ROOT"
-echo POSTGRES_PASSWORD=test > host/production.env
+echo DATABASE_URL=postgres://test/db > host/production.env
 echo SMOKE_TOKEN=test > host/smoke.env
 cat > docker <<'DOCKER'
 #!/usr/bin/env bash
@@ -22,8 +22,12 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
-    if [[ $* == *"exec -T db psql"* ]]; then
-      if [[ ${FAIL:-} == busy ]]; then echo f; else echo t; fi
+    if [[ ${CHECK_DATABASE:-} == 1 ]]; then
+      [[ ${DATABASE_URL:-} == 'postgresql://test%40user:p%40ss%3A%2F%24%23%25@postgres.example:22574/docs%20test' ]] || exit 1
+    fi
+    if [[ $* == *"app node --input-type=module"* ]]; then
+      if [[ ${FAIL:-} == busy ]]; then exit 1; fi
+      if [[ ${FAIL:-} == race ]] && grep -q ' stop worker$' "$RELEASE_ROOT/log"; then exit 1; fi
     fi
     if [[ $* == *"run --rm --no-deps --pull never --user node app pnpm migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
@@ -67,6 +71,7 @@ export RECOVERY=unverified
 reject
 export RECOVERY=bootstrap
 bash deploy/deploy.sh
+if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
 reject
 export RECOVERY=compatible
@@ -76,15 +81,73 @@ reject 2>error
 grep -q 'Manual cutover required' error
 [[ ! -s host/log && $(readlink host/current) == "$previous" ]]
 cp deploy/compose.yaml "$previous/compose.yaml"
+sed -i '/DATABASE_URL/d' "$previous/compose.yaml"
+reject 2>error
+grep -q 'Manual cutover required' error
+[[ ! -s host/log ]]
+cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log
 FAIL=busy reject
-! grep -q ' stop ' host/log
+grep -q 'app node --input-type=module' host/log
+if grep -q ' stop ' host/log; then exit 1; fi
+: > host/log
+FAIL=race reject
+[[ $(grep -c 'app node --input-type=module' host/log) == 2 ]]
+[[ $(tail -1 host/log) == *"$previous/compose.yaml"*"120 app worker" ]]
 : > host/log
 FAIL=smoke reject
-[[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
+[[ $(grep -c 'run --rm' host/log) == 3 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
+# Exercise the actual remote command with a local SSH stand-in.
+cat > git <<'GIT'
+#!/usr/bin/env bash
+if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%-*}}"
+else echo "${IMAGE_TAG%-*}"; fi
+GIT
+cat > ssh <<'SSH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == *'StrictHostKeyChecking=yes'* && $* == *'UserKnownHostsFile="known_hosts"'* ]]
+[[ $* == *'-p 2222 -l deploy -- prod.example.org '* ]]
+[[ -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
+export CHECK_DATABASE=1
+echo ssh >> "$RELEASE_ROOT/log"
+TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
+SSH
+chmod +x git ssh
+mkdir host/tmp
+export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
+: > host/log
+export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
+export POSTGRES_USER='test@user' POSTGRES_PASSWORD='p@ss:/$#%'
+if POSTGRES_PASSWORD= bash deploy/production.sh 2>error; then exit 1; fi
+grep -q POSTGRES_PASSWORD error
+if POSTGRES_HOST='host/db' bash deploy/production.sh 2>error; then exit 1; fi
+grep -q POSTGRES_HOST error
+for invalid in '' 0 65536 abc; do
+  if POSTGRES_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q POSTGRES_PORT error
+  if PROD_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q PROD_PORT error
+done
+if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
+grep -q PROD_HOST error
+if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
+if BUILD_NUMBER=2 bash deploy/production.sh; then exit 1; fi
+[[ ! -s host/log ]]
+if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
+grep -q 'Restoring ' output
+if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
+[[ $(readlink host/current) == "$previous" && -z $(ls -A host/tmp) ]]
+: > host/log
+bash deploy/production.sh
+[[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
+if grep -REq 'p@ss|p%40ss' host; then exit 1; fi
+[[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
+if grep -wq db host/log; then exit 1; fi
+previous=$(readlink host/current)
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.
 sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"
 : > host/log
