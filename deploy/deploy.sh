@@ -3,7 +3,14 @@ set -euo pipefail
 umask 077
 # Jenkins supplies the same connection to both releases during cutover.
 database_url=
-if [[ ${1:-} == --database-stdin ]]; then
+smoke_file=smoke.env
+if [[ ${1:-} == --jenkins ]]; then
+  smoke_file=$PWD/smoke.env
+  [[ -s $smoke_file ]]
+  IFS= read -r database_url
+  IFS= read -r token
+  [[ $database_url == postgresql://?* && -n $token ]]
+elif [[ ${1:-} == --database-stdin ]]; then
   IFS= read -r database_url
   [[ $database_url == postgresql://?* ]]
 fi
@@ -16,7 +23,6 @@ case ${RECOVERY:?} in
   bootstrap) [[ ! -e current && ! -L current ]] ;;
   compatible)
     [[ -L current && -f "$previous/images.env" ]]
-    # Recovery uses the same production.env as the candidate.
     if ! grep -Fq '${APP_IMAGE:' "$previous/compose.yaml"; then
       echo 'Previous Compose uses separate services. Manual cutover required. See deploy/README.md.' >&2
       exit 1
@@ -32,18 +38,35 @@ esac
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/deploy/{images.env,compose.yaml,smoke.mjs} "$candidate/"
 # Database and image settings in the agent environment would override the pinned release.
-unset DATABASE_URL APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
+unset CONFIG_FILE SMOKE_TOKEN SMOKE_PROJECT SMOKE_MCP_URL DATABASE_URL APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
 grep -Eq '^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
 grep -Eq '^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
 [[ $(wc -l < "$candidate/images.env") == 3 ]]
-[[ -s production.env && ( $RECOVERY == bootstrap || -s smoke.env ) ]]
+if [[ ${1:-} == --jenkins ]]; then
+  cp "$OLDPWD"/{production.env,docs-hunter.yaml} "$candidate/"
+  # The bind-mounted YAML must be readable by the unprivileged container user.
+  chmod 644 "$candidate/docs-hunter.yaml"
+else
+  [[ -s production.env && ( $RECOVERY == bootstrap || -s smoke.env ) ]]
+fi
 compose() {
   local release=$1
   shift
+  local settings="$root/production.env"
+  local defaults=()
+  if [[ -f $release/production.env || -f $release/docs-hunter.yaml ]]; then
+    # Manual recovery still needs the operator's DATABASE_URL.
+    if [[ -z $database_url ]]; then
+      defaults=(--env-file "$root/production.env")
+    fi
+    settings="$release/production.env"
+    local -x CONFIG_FILE="$release/docs-hunter.yaml"
+    [[ -s $settings && -s $CONFIG_FILE ]] || return 1
+  fi
   if [[ -n $database_url ]]; then
     local -x DATABASE_URL="$database_url"
   fi
-  docker compose -p docs-hunter -f "$release/compose.yaml" --env-file "$root/production.env" \
+  docker compose -p docs-hunter -f "$release/compose.yaml" "${defaults[@]}" --env-file "$settings" \
     --env-file "$release/images.env" "$@"
 }
 split_release() {
@@ -114,11 +137,15 @@ if [[ $RECOVERY == compatible ]]; then
 fi
 trap recover EXIT
 activate "$candidate"
-if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then
-  echo "Provision the smoke account and install $root/smoke.env within 15 minutes."
-  timeout 900 bash -c 'until [[ -s smoke.env ]]; do sleep 5; done'
+if [[ ${1:-} == --jenkins ]]; then
+  SMOKE_TOKEN="$token" timeout 480 node --env-file="$smoke_file" "$candidate/smoke.mjs"
+else
+  if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then
+    echo "Provision the smoke account and install $root/smoke.env within 15 minutes."
+    timeout 900 bash -c 'until [[ -s smoke.env ]]; do sleep 5; done'
+  fi
+  timeout 480 node --env-file=smoke.env "$candidate/smoke.mjs"
 fi
-timeout 480 node --env-file=smoke.env "$candidate/smoke.mjs"
 ln -s "$candidate" "$candidate/active"
 mv -Tf "$candidate/active" current
 trap - EXIT

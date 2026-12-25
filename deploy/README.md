@@ -1,6 +1,6 @@
 # Jenkins 검증과 운영 배포
 
-루트에서 `bash deploy/test.sh`로 레지스트리, Docker, 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
+루트에서 `pnpm install --frozen-lockfile`로 의존성을 설치한 뒤 `bash deploy/test.sh`로 레지스트리, Docker, 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
 
 `node deploy/compose-test.mjs`는 Docker 데몬이나 로그인 없이 Compose CLI로 포트와 운영 앱의 마운트·권한과 모의 환경의 격리를 확인한다.
 
@@ -19,7 +19,7 @@
 
 Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를 만든다. Docker 소켓과 게시 자격 증명을 사용할 수 있으므로 이 폴더에는 신뢰하는 CI 작업만 두고 폴더 설정과 작업 생성·수정 권한을 제한한다.
 
-`docs-hunter`의 **Configure → Folder Properties**에서 다음 여덟 값을 추가한다.
+`docs-hunter`의 **Configure → Folder Properties**에서 다음 값을 추가한다.
 
 | 이름 | 값 |
 | --- | --- |
@@ -31,6 +31,13 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | `POSTGRES_HOST` | 운영 앱과 워커에서 접근 가능한 DB 호스트명 또는 IP. 예시 `docs-hunter-postgres` |
 | `POSTGRES_PORT` | PostgreSQL 컨테이너의 내부 포트. 예시 `5432` |
 | `POSTGRES_DB` | 운영 데이터베이스 이름. 예시 `hunter` |
+| `CODEX_HOME` | 호스트의 전용 로그인 디렉터리 절대 경로. 예시 `/var/lib/docs-hunter/codex`. 경로 요소에는 영문, 숫자, 점, 밑줄, 하이픈 사용 |
+| `CODEX_UID`, `CODEX_GID` | 전용 계정의 양수 UID와 GID를 각각 등록. 예시 `1001`, `1001` |
+| `AUTH_ISSUER` | 인증 HTTPS origin. 예시 `https://auth.example.com` |
+| `WEB_URL` | 웹 HTTPS origin. 예시 `https://docs.example.com`. 두 origin 모두 끝에 슬래시를 붙이지 않는다. |
+| `MCP_URL` | MCP 주소. 예시 `https://docs.example.com/mcp` |
+| `SMOKE_PROJECT` | 스모크 전용 프로젝트. 예시 `smoke-test` |
+| `SMOKE_MCP_URL` | 선택 사항. 생략하면 `MCP_URL` 사용. 토큰을 전달할 신뢰된 HTTPS 주소만 지정한다. |
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
 
@@ -66,7 +73,9 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 호스트명, 포트 또는 서버 키가 바뀌면 파일을 다시 생성해 Jenkins 자격 증명을 갱신한다.
 
-### 5. 운영 PostgreSQL 자격 증명
+### 5. 운영 자격 증명
+
+`docs-hunter` 폴더에 **Secret text** 형식으로 ID `docs-hunter-prod-smoke-token`을 등록한다. 스모크 프로젝트 읽기와 쓰기만 허용한 계정의 MCP 액세스 토큰을 사용한다. 만료 전에 갱신한다.
 
 `docs-hunter` 폴더의 Credentials에 **Username with password** 형식으로 ID `docs-hunter-prod-postgres`를 등록한다. Username에는 마이그레이션 권한이 있는 운영 DB 계정, Password에는 인코딩 전 비밀번호를 입력한다. Deploy Production에서만 `POSTGRES_USER`와 `POSTGRES_PASSWORD`로 바인딩한다.
 
@@ -89,15 +98,15 @@ Publish 성공 즉시 Deploy Production이 SSH로 배포한다. **Build Now도 �
 
 ### 운영 파일과 사전 준비
 
-`/srv/docs-hunter/production.env`에는 [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. Jenkins 배포는 주입된 접속 정보로 `DATABASE_URL`을 구성하고 파일의 값보다 우선 적용한다. 최초 설치와 수동 배포에서는 이 파일에 같은 DB의 `DATABASE_URL`을 별도로 설정한다. Jenkins는 이 파일을 수정하지 않는다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 독립 PostgreSQL 컨테이너의 주소는 앱과 워커에서 접근 가능한 호스트명과 포트를 사용한다. 컨테이너 내부의 localhost는 해당 컨테이너 자신을 가리킨다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
+[서버 Codex 로그인](../README.md#운영-compose)은 운영 호스트의 전용 계정으로 유지한다. Jenkins는 [기본 YAML](../docs-hunter.yaml)의 `auth.issuer`, `auth.web`, `auth.mcp`만 교체한다. 각 릴리스에 이 YAML과 Codex 경로·UID·GID가 담긴 `production.env`를 저장한다. YAML은 컨테이너 사용자가 읽을 수 있도록 0644로 두며 상위 릴리스 디렉터리는 0700이다. DB 접속 문자열과 스모크 토큰은 파일에 기록하지 않는다.
 
-`/srv/docs-hunter/smoke.env`에는 `SMOKE_MCP_URL`(HTTPS MCP 주소), `SMOKE_PROJECT`(테스트 전용 프로젝트), `SMOKE_TOKEN`(해당 프로젝트 읽기·쓰기 전용 계정의 MCP 토큰)을 둔다. 두 파일 권한은 0600이다. 최초 설치 시 서버가 시작되면 [계정과 권한을 준비](../README.md)하고 MCP 로그인을 승인해 15분 안에 완성된 파일을 원자적으로 이동한다. 이후 배포 전에는 토큰 만료 여부도 확인한다.
+기존 설치에서 처음 전환할 때는 이전 릴리스 복구용으로 호스트의 공용 `production.env`와 지정된 YAML을 유지한다. 전환 후에는 Jenkins 설정을 변경하고 다시 빌드한다. Jenkins는 공용 `smoke.env`를 읽지 않는다. 수동 배포는 기존처럼 루트의 `production.env`(DB 접속 문자열과 `CONFIG_FILE` 포함)와 `smoke.env`(주소, 프로젝트, 토큰)를 사용한다. 두 파일은 0600으로 관리한다.
 
 1. main 반영 전에 별도 격리 환경에서 [실제 공급자 검증](../docs/tech-stack.md)을 끝낸다. 운영 DB 백업을 복원한 환경에서 새 스키마에 이전 이미지가 동작하고 운영 설정과 호환되는지 확인한다. 호환되지 않으면 자동 배포를 중지한다. 쓰기 중단 시점, 백업 복원과 데이터 대조, 이전 버전 재기동 순서를 별도 검증하고 호환 가능한 단계로 변경을 나눈다.
-2. 최초 설치 시 main 빌드의 `deploy/images.env`, `deploy/compose.yaml`과 같은 커밋의 `deploy/deploy.sh`, `deploy/smoke.mjs`를 운영 호스트에 해당 경로로 준비한다. 이전 릴리스가 없는 경우에만 상위 디렉터리에서 `RECOVERY=bootstrap bash deploy/deploy.sh`를 실행한다. Jenkins는 항상 `RECOVERY=compatible`로 실행하므로 최초 설치 또는 기존 Compose 관리 DB에서 전환이 필요한 경우 Publish까지 완료하고 배포에서 실패한다. 수동 전환을 마친 뒤 다시 빌드한다.
+2. 기본 빌드는 `RECOVERY=compatible`로 기존 `current`를 요구한다. 최초 설치에만 **Build with Parameters → BOOTSTRAP**을 선택한다. `current`가 있으면 최초 설치를 거부한다. Jenkins에 유효한 스모크 토큰이 먼저 등록돼 있어야 한다. 빈 DB에서 토큰 발급에 앱 기동이 필요하면 [운영 Compose](../README.md#운영-compose)로 같은 DB에 앱을 임시 기동해 계정과 권한을 준비하고 MCP 로그인을 승인한다. 발급된 토큰을 등록하고 임시 서비스를 중지한 뒤 최초 설치를 실행한다. 기존 Compose 관리 DB는 아래 수동 전환 절차를 따른다.
 3. 운영자는 빌드 전에 스모크 외 쓰기를 차단하고 대기열과 미회수 작업이 비었는지 확인한다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 앱 이미지로 `DATABASE_URL`에 마이그레이션을 한 번 실행한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
 4. 서비스 상태 확인 후 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
-5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose와 이미지 조합을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
+5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose, 이미지와 해당 릴리스 설정을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
 
 ## Compose에서 관리하던 PostgreSQL 전환
 

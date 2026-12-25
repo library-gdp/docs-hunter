@@ -10,13 +10,24 @@ main=$(git rev-parse --verify refs/remotes/origin/main)
 [[ $(git rev-parse HEAD) == "$main" ]] || { echo 'Expected origin/main' >&2; exit 1; }
 grep -Fxq "# $main-${BUILD_NUMBER:?}" deploy/images.env
 
-# Send one URL line before the tar stream. Keep credentials out of argv and files.
+# Keep both secrets out of argv and the tar archive.
+umask 077
+config=$(mktemp -d)
+trap 'rm -rf "$config"' EXIT
 : "${POSTGRES_HOST:?}" "${POSTGRES_PORT:?}" "${POSTGRES_DB:?}" "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}"
 database_url=$(node deploy/database-url.mjs)
 unset POSTGRES_USER POSTGRES_PASSWORD
+node deploy/production-config.mjs "$config"
+token=$SMOKE_TOKEN
+unset SMOKE_TOKEN
+case ${BOOTSTRAP:-false} in
+  true) recovery=bootstrap ;;
+  false) recovery=compatible ;;
+  *) exit 1 ;;
+esac
 {
-  printf '%s\n' "$database_url"
-  tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs}
+  printf '%s\n' "$recovery" "$database_url" "$token"
+  tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} -C "$config" production.env docs-hunter.yaml smoke.env
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \
@@ -27,7 +38,9 @@ unset POSTGRES_USER POSTGRES_PASSWORD
       cleanup() { rm -rf "$work"; }
       trap cleanup EXIT
       cd "$work"
+      IFS= read -r recovery
       IFS= read -r database_url
+      IFS= read -r token
       tar -xf -
-      printf "%s\n" "$database_url" | RECOVERY=compatible bash deploy/deploy.sh --database-stdin
+      printf "%s\n" "$database_url" "$token" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins
     '

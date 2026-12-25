@@ -5,7 +5,9 @@ for file in deploy/*.sh; do bash -n "$file"; done
 node --check deploy/smoke.mjs
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-cp -r deploy "$temp/"
+cp -r deploy docs-hunter.yaml "$temp/"
+mkdir -p "$temp/packages"
+ln -s "$PWD/packages/auth" "$temp/packages/auth"
 cd "$temp"
 export RELEASE_ROOT=$temp/host PATH=$temp:$PATH
 mkdir "$RELEASE_ROOT"
@@ -22,6 +24,17 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
+    [[ -z ${SMOKE_TOKEN:-} ]] || exit 1
+    if [[ -f ${5%/*}/production.env ]]; then
+      [[ $CONFIG_FILE == "${5%/*}/docs-hunter.yaml" ]] || exit 1
+      if [[ ${CHECK_DATABASE:-} == 1 ]]; then
+        [[ $7 == "${5%/*}/production.env" ]] || exit 1
+      else
+        [[ $7 == "$RELEASE_ROOT/production.env" && $9 == "${5%/*}/production.env" ]] || exit 1
+      fi
+    else
+      [[ $7 == "$RELEASE_ROOT/production.env" ]] || exit 1
+    fi
     if [[ ${CHECK_DATABASE:-} == 1 ]]; then
       [[ ${DATABASE_URL:-} == 'postgresql://test%40user:p%40ss%3A%2F%24%23%25@postgres.example:22574/docs%20test' ]] || exit 1
     fi
@@ -35,6 +48,11 @@ esac
 DOCKER
 cat > timeout <<'TIMEOUT'
 #!/usr/bin/env bash
+set -eu
+if [[ ${CHECK_DATABASE:-} == 1 ]]; then
+  [[ $SMOKE_TOKEN == 'secret-$token' ]]
+  node "$3" -e 'if (process.env.SMOKE_PROJECT !== "smoke-test" || process.env.SMOKE_MCP_URL !== process.env.EXPECT_URL) process.exit(1)'
+fi
 echo smoke >> "$RELEASE_ROOT/log"
 [[ ${FAIL:-} != smoke ]]
 TIMEOUT
@@ -111,7 +129,7 @@ cat > ssh <<'SSH'
 set -eu
 [[ $* == *'StrictHostKeyChecking=yes'* && $* == *'UserKnownHostsFile="known_hosts"'* ]]
 [[ $* == *'-p 2222 -l deploy -- prod.example.org '* ]]
-[[ -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
+[[ -z ${SMOKE_TOKEN:-} && -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
 export CHECK_DATABASE=1
 echo ssh >> "$RELEASE_ROOT/log"
 TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
@@ -121,6 +139,10 @@ mkdir host/tmp
 export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
 : > host/log
 export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
+export BOOTSTRAP=false CODEX_HOME=/srv/login CODEX_UID=1201 CODEX_GID=1202
+export AUTH_ISSUER=https://auth.test WEB_URL=https://web.test MCP_URL=https://web.test/mcp
+export SMOKE_PROJECT=smoke-test SMOKE_TOKEN='secret-$token' EXPECT_URL=$MCP_URL
+unset SMOKE_MCP_URL
 export POSTGRES_USER='test@user' POSTGRES_PASSWORD='p@ss:/$#%'
 if POSTGRES_PASSWORD= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q POSTGRES_PASSWORD error
@@ -131,6 +153,12 @@ for invalid in '' 0 65536 abc; do
   grep -q POSTGRES_PORT error
   if PROD_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
   grep -q PROD_PORT error
+done
+for invalid in 'CODEX_HOME=/' 'CODEX_UID=0' 'CODEX_GID=-1' 'AUTH_ISSUER=http://auth.test' \
+  'WEB_URL=https://web.test/path' 'MCP_URL=https://user@web.test/mcp' 'SMOKE_MCP_URL=http://web.test' \
+  'SMOKE_TOKEN=' $'SMOKE_TOKEN=bad\nline' $'SMOKE_PROJECT=p\nOTHER=x'; do
+  if env "$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q "${invalid%%=*}" error
 done
 if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
@@ -144,10 +172,25 @@ if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
 : > host/log
 bash deploy/production.sh
 [[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
-if grep -REq 'p@ss|p%40ss' host; then exit 1; fi
+if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
 [[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
 if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
+grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
+grep -Fxq '  issuer: https://auth.test' "$previous/docs-hunter.yaml"
+grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
+[[ $(stat -c %a "$previous/docs-hunter.yaml") == 644 ]]
+mkdir -p fresh/tmp
+if RELEASE_ROOT=$temp/fresh bash deploy/production.sh; then exit 1; fi
+RELEASE_ROOT=$temp/fresh BOOTSTRAP=true bash deploy/production.sh
+if RELEASE_ROOT=$temp/fresh BOOTSTRAP=true bash deploy/production.sh; then exit 1; fi
+: > host/log
+if CODEX_UID=1300 FAIL=smoke bash deploy/production.sh; then exit 1; fi
+[[ $(tail -1 host/log) == *"$previous/production.env"* ]]
+grep -Fxq CODEX_UID=1201 "$previous/production.env"
+SMOKE_MCP_URL=https://probe.test/mcp EXPECT_URL=https://probe.test/mcp bash deploy/production.sh
+previous=$(readlink host/current)
+unset SMOKE_TOKEN
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.
 sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"
 : > host/log
