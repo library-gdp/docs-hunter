@@ -99,9 +99,6 @@ pipeline {
           args '--add-host=host.docker.internal:host-gateway -v /etc/passwd:/etc/passwd:ro'
         }
       }
-      environment {
-        PROD_HOST = 'host.docker.internal'
-      }
       steps {
         withCredentials([
           sshUserPrivateKey(credentialsId: 'docs-hunter-prod-ssh', keyFileVariable: 'PROD_KEY', usernameVariable: 'PROD_USER'),

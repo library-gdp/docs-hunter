@@ -19,13 +19,15 @@
 
 Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를 만든다. Docker 소켓과 게시 자격 증명을 사용할 수 있으므로 이 폴더에는 신뢰하는 CI 작업만 두고 폴더 설정과 작업 생성·수정 권한을 제한한다.
 
-`docs-hunter`의 **Configure → Folder Properties**에서 다음 세 값을 추가한다.
+`docs-hunter`의 **Configure → Folder Properties**에서 다음 다섯 값을 추가한다.
 
 | 이름 | 값 |
 | --- | --- |
 | `DOCKER_GID` | Agent에서 `stat -c %g /var/run/docker.sock`을 실행한 결과. 같은 라벨의 노드는 그룹 ID를 통일한다. |
 | `CONTAINER_REGISTRY` | `docker.io` |
 | `CONTAINER_REPOSITORY` | `<namespace>/docs-hunter` (`<namespace>`는 Docker Hub 사용자명 또는 조직명) |
+| `PROD_HOST` | 같은 노드로 접속할 때 `host.docker.internal`. 사용자명과 포트를 제외한 호스트명 또는 IP |
+| `PROD_PORT` | 호스트 OS의 실제 SSH 포트 번호(1–65535). 예시 값은 `2222` |
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
 
@@ -43,12 +45,23 @@ Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` �
 
 ### 4. 운영 SSH 설정
 
-Deploy Production은 같은 노드에서 `node:24.20.0-bookworm` 컨테이너를 실행한다. Jenkinsfile이 이 단계에서 `PROD_HOST=host.docker.internal`을 지정하므로 Folder Properties에는 추가하지 않는다. Docker의 `host-gateway`를 통해 호스트 OS의 SSH 서버(22번 포트)에 연결할 수 있도록 리스닝 주소와 방화벽을 확인한다. SSH 클라이언트가 Agent UID를 조회할 수 있도록 호스트의 `/etc/passwd`를 읽기 전용으로 마운트한다.
+Deploy Production은 같은 노드에서 `node:24.20.0-bookworm` 컨테이너를 실행한다. `host.docker.internal`은 Docker의 `host-gateway`를 가리킨다. 컨테이너에서 `PROD_HOST`의 `PROD_PORT`로 연결할 수 있도록 리스닝 주소와 방화벽을 확인한다. SSH 클라이언트가 Agent UID를 조회할 수 있도록 호스트의 `/etc/passwd`를 읽기 전용으로 마운트한다.
 
 호스트 OS에 SSH 서버를 준비한다. 운영 계정에 배포용 공개 키를 등록하고 비대화형 SSH 세션에서 Docker와 Node 24, tar를 실행할 수 있게 한다. Jenkins의 신뢰된 작업 전용 폴더에 다음 자격 증명을 등록한다.
 
-- `docs-hunter-prod-ssh`는 SSH Username with private key 형식으로 운영 계정명과 비대화형 인증용 전용 개인 키를 등록한다.
-- `docs-hunter-prod-known-hosts`는 Secret file 형식으로 호스트 키를 별도로 검증한 뒤 `host.docker.internal ssh-ed25519 <공개 키 본문>`처럼 호스트 별칭과 실제 키 종류 및 값을 기록한 OpenSSH known_hosts 파일을 등록한다.
+- `docs-hunter-prod-ssh`는 **SSH Username with private key** 형식이다. Username에 호스트 OS의 배포 계정명을, Private Key에 CD 컨테이너가 사용할 비대화형 인증용 클라이언트 개인 키를 등록한다. 짝이 되는 공개 키를 배포 계정의 `~/.ssh/authorized_keys`에 추가한다. SSH 서버의 호스트 개인 키는 Jenkins에 복사하지 않는다.
+- `docs-hunter-prod-known-hosts`는 **Secret file** 형식이다. 배포 대상의 신뢰할 수 있는 콘솔에서 아래처럼 SSH 서버의 호스트 공개 키로 만든 `known_hosts` 파일을 업로드한다. 서버가 다른 종류의 키를 사용하면 실제 사용 중인 호스트 공개 키 파일로 바꾼다.
+
+```bash
+PROD_HOST=host.docker.internal
+PROD_PORT=2222  # Jenkins에 등록할 실제 포트로 변경
+target="$PROD_HOST"
+if [ "$PROD_PORT" != 22 ]; then target="[$PROD_HOST]:$PROD_PORT"; fi
+awk -v target="$target" '{print target, $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub > docs-hunter-known_hosts
+ssh-keygen -F "$target" -f docs-hunter-known_hosts
+```
+
+호스트명, 포트 또는 서버 키가 바뀌면 파일을 다시 생성해 Jenkins 자격 증명을 갱신한다.
 
 ### 5. 일반 Pipeline 생성
 

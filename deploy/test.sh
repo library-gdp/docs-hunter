@@ -107,14 +107,20 @@ cat > ssh <<'SSH'
 #!/usr/bin/env bash
 set -eu
 [[ $* == *'StrictHostKeyChecking=yes'* && $* == *'UserKnownHostsFile="known_hosts"'* ]]
-[[ $* == *'-l deploy -- prod.example.org '* ]]
+[[ $* == *'-p 2222 -l deploy -- prod.example.org '* ]]
 echo ssh >> "$RELEASE_ROOT/log"
 TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
 SSH
 chmod +x git ssh
 mkdir host/tmp
-export PROD_USER=deploy PROD_HOST=prod.example.org PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
+export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
 : > host/log
+for invalid in '' 0 65536 abc; do
+  if PROD_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q PROD_PORT error
+done
+if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
+grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
 if BUILD_NUMBER=2 bash deploy/production.sh; then exit 1; fi
 [[ ! -s host/log ]]

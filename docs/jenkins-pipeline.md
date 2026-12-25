@@ -65,7 +65,7 @@ Publish의 `withCredentials` 블록에서만 전역 자격 증명 `gdp-docker-co
 
 ## 6. Deploy Production
 
-CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실행한다. `--add-host=host.docker.internal:host-gateway`로 같은 노드의 호스트 OS에 SSH 연결한다. 배포용 Docker Compose 명령은 호스트의 운영 계정으로 실행한다.
+CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실행한다. Folder Properties의 `PROD_HOST`와 `PROD_PORT`로 SSH 연결한다. 같은 노드의 호스트 OS에 접속하려면 `PROD_HOST=host.docker.internal`과 실제 SSH 포트를 지정한다. Jenkinsfile이 이 별칭을 Docker의 host-gateway에 연결한다. 배포용 Docker Compose 명령은 호스트의 운영 계정으로 실행한다.
 
 Publish 성공 직후 승인 없이 [production.sh](../deploy/production.sh)를 실행한다. 체크아웃한 HEAD가 빌드 시 가져온 origin/main과 같고 images.env에 같은 커밋과 빌드 번호가 기록돼 있어야 한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
 
