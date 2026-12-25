@@ -1,0 +1,7 @@
+services:
+  db:
+    ports: ["127.0.0.1::5432"]
+  worker:
+    command: ["pnpm", "start:mock"]
+    environment:
+      OPENAI_API_KEY: !reset null

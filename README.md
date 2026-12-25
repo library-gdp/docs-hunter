@@ -33,6 +33,90 @@ Linux에서 `pnpm --filter @hunter/worker start`로 워커를 별도 실행한�
 `OPENAI_API_KEY`는 워커 프로세스에만 주입한다. 워커 설정을 바꾸면 재시작한다.
 설계에서 미정인 본문 상한과 웹 상태 조회 주기는 각각 1 MiB와 3초를 기본값으로 둔다.
 
+## Compose 인수 테스트
+
+Linux에서 Docker Engine 25 이상, Compose 2.24.4 이상, Bash, OpenSSL을 준비한다.
+저장소 루트에서 위 버전의 Node.js와 pnpm으로 다음을 실행한다. 호스트의
+3000, 4000, 4001, 4443, 4444 포트가 비어 있어야 한다.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @hunter/acceptance exec playwright install --with-deps chromium
+script/compose-test.sh
+```
+
+스크립트가 네 이미지를 빌드한 뒤 임시 PostgreSQL에 마이그레이션을 적용하고,
+[Playwright 인수 테스트](apps/acceptance/README.md) 중 원문 확인이 끝나면 모의 워커를 시작한다.
+종료 시 테스트 전용 컨테이너와 볼륨을 삭제한다. 운영 DB나 OpenAI 키가 필요 없다.
+빌드만 하려면 `script/compose-build.sh`, 같은 이미지를 다시 시험하려면
+`SKIP_BUILD=1 script/compose-test.sh`를 실행한다. 두 명령은 공통으로
+`IMAGE_PREFIX`(기본 `docs-hunter`)와 `IMAGE_TAG`(기본 `local`)를 사용한다.
+예를 들어 웹 이미지의 기본 이름은 `docs-hunter-web:local`이다.
+
+## 운영 Compose
+
+Jenkins 배포와 복구 절차는 [운영 안내](ops/README.md)를 따른다. 수동 배포 시
+[compose.yaml](compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
+설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
+`renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
+보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
+
+| 공개 주소 예시 | 프록시 대상 |
+| --- | --- |
+| `https://auth.example` 전체 | `127.0.0.1:4000` |
+| `https://docs.example/mcp`, `https://docs.example/.well-known/oauth-protected-resource/mcp` | `127.0.0.1:4001` |
+| `https://docs.example`의 나머지 경로 | `127.0.0.1:3000` |
+
+배포 환경에 검증한 이미지의 다이제스트 참조(`WEB_IMAGE`, `AUTH_IMAGE`, `MCP_IMAGE`,
+`WORKER_IMAGE`), URL에 사용할 수 있는 `POSTGRES_PASSWORD`(최초 1회 `openssl rand -hex 32`로
+생성 후 보관), 워커 전용 `OPENAI_API_KEY`를 설정한다. 다른 설정 파일은 `CONFIG_FILE`로
+지정한다. 컨테이너의 node 사용자가 이 파일을 읽을 수 있어야 한다.
+동일한 Compose 프로젝트 이름을 유지해야 기존 PostgreSQL 볼륨을 다시 사용한다.
+
+```bash
+set -e
+export COMPOSE_PROJECT_NAME=docs-hunter
+docker compose pull db web auth mcp worker
+docker compose up -d --wait db
+docker compose run --rm --no-deps migrate
+docker compose up -d --no-deps --wait web auth mcp worker
+docker compose ps
+```
+
+계정을 만들려면 관리자 셸에서 다음을 실행한다. 예시는 사용자 `alice`에게 같은 인증
+영역의 `example` 프로젝트 읽기·쓰기 권한을 부여한다. 기존 계정에는 두 번째 명령
+블록만 실행한다. 프로젝트 이름과 사용자 이름은 실제 값으로 바꾼다.
+
+```bash
+export AUTH_REALM=team AUTH_USERNAME=alice
+read -rs -p '새 계정 암호 입력 ' AUTH_PASSWORD
+export AUTH_PASSWORD
+docker compose exec -e AUTH_REALM -e AUTH_USERNAME -e AUTH_PASSWORD auth pnpm provision
+unset AUTH_PASSWORD
+```
+
+```bash
+docker compose exec -T -e AUTH_USERNAME=alice -e PROJECT=example mcp \
+  node --import tsx --input-type=module <<'JS'
+import { Pool } from 'pg'
+import { provisionProject } from '@hunter/data'
+const db = new Pool({ connectionString: process.env.DATABASE_URL })
+try {
+  const { rows: [account] } = await db.query(
+    'SELECT id, realm FROM auth_accounts WHERE username = $1', [process.env.AUTH_USERNAME])
+  if (!account) throw new Error('Unknown account')
+  console.log(await provisionProject(db, {
+    realm: account.realm, userId: account.id, project: process.env.PROJECT,
+    read: true, write: true,
+  }))
+} finally {
+  await db.end()
+}
+JS
+```
+
+실제 공급자 연결과 강제 종료 복구는 [워커 수용 테스트](packages/worker/README.md)로 별도 검증한다.
+
 ## gdp-project-agent-template
 
 코딩 에이전트(Claude Code, Codex, OpenCode 등)에 공통으로 적용할 규칙을 담은 프로젝트 템플릿.
