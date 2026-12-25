@@ -78,11 +78,18 @@ it("retains primary timeout when cancel rejects, still closes", async () => {
       throw Error();
     }),
   });
-  expect(await createRenderer(provider, 15).render(attempt, version)).toEqual({
-    stage: "runTurn",
-    code: "RENDER_TIMEOUT",
-    cleanupError: "CLEANUP_FAILED",
-  });
+  vi.useFakeTimers();
+  try {
+    const result = createRenderer(provider, 15).render(attempt, version);
+    await vi.advanceTimersByTimeAsync(15);
+    expect(await result).toEqual({
+      stage: "runTurn",
+      code: "RENDER_TIMEOUT",
+      cleanupError: "CLEANUP_FAILED",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(session.close).toHaveBeenCalledAfter(vi.mocked(session.cancel));
 });
 

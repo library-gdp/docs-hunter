@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Offline contract tests. Only disposable files, fake Docker and fake fetch.
+set -euo pipefail
+for file in ops/*.sh; do bash -n "$file"; done
+node --check ops/smoke.mjs
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+cp -r ops "$temp/"
+cd "$temp"
+touch compose.yaml
+export RELEASE_ROOT=$temp/host PATH=$temp:$PATH
+mkdir "$RELEASE_ROOT"
+echo POSTGRES_PASSWORD=test > host/production.env
+echo SMOKE_TOKEN=test > host/smoke.env
+cat > docker <<'DOCKER'
+#!/usr/bin/env bash
+echo "$*" >> "$RELEASE_ROOT/log"
+case "$1" in
+  login) read -r password; [[ $password == test ]] ;;
+  tag) ;;
+  push) printf 'tag: digest: sha256:%064d size: 42\n' 0 ;;
+  compose)
+    if [[ $* == *"run --rm --no-deps --pull never migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
+  *) exit 1 ;;
+esac
+DOCKER
+cat > timeout <<'TIMEOUT'
+#!/usr/bin/env bash
+echo smoke >> "$RELEASE_ROOT/log"
+[[ ${FAIL:-} != smoke ]]
+TIMEOUT
+chmod +x docker timeout
+export REGISTRY_USER=test REGISTRY_PASSWORD=test REGISTRY_PREFIX=example.org/org/docs
+export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-1
+bash ops/publish.sh
+[[ $(grep -c '@sha256:' images.env) == 4 ]]
+reject() {
+  if bash ops/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
+}
+export RECOVERY=unverified
+reject
+export RECOVERY=bootstrap
+bash ops/deploy.sh
+previous=$(readlink host/current)
+reject
+export RECOVERY=compatible
+: > host/log
+FAIL=migrate reject
+[[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
+: > host/log
+FAIL=smoke reject
+[[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 2 ]]
+[[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
+bash ops/deploy.sh
+[[ $(readlink host/current) != "$previous" ]]
+sed -i 's/@sha256:.*/:latest/' images.env
+reject
+cat > mock.mjs <<'MOCK'
+let content
+global.fetch = async (url, init) => {
+  if (!init.body) return new Response('web')
+  const { method, params } = JSON.parse(init.body)
+  if (method === 'resources/read') {
+    const { uri } = params
+    const html = uri.endsWith('/html')
+    return Response.json({ result: { contents: [{ uri, mimeType: html ? 'text/html' : 'text/plain',
+      text: html ? '<p>check</p>' : content }] } })
+  }
+  if (params.name === 'upload_document') content = params.arguments.content
+  return Response.json({ result: { structuredContent: {
+    status: process.env.RENDER_STATUS, url: 'https://example.org/projects/p/documents/d/versions/v',
+    jobId: 'j', versionId: 'v',
+  } } })
+}
+MOCK
+export SMOKE_TOKEN=test SMOKE_PROJECT=test SMOKE_MCP_URL=https://example.org/mcp
+RENDER_STATUS=ready node --import ./mock.mjs ops/smoke.mjs
+if RENDER_STATUS=failed node --import ./mock.mjs ops/smoke.mjs 2>/dev/null; then exit 1; fi
+echo 'Offline release tests passed'

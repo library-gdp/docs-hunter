@@ -1,0 +1,17 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages/*/package.json
+!packages/*/src/**
+!packages/*/migrations/**
+!packages/worker/test/mock.ts
+!apps/mcp/package.json
+!apps/mcp/src/**
+!apps/web/package.json
+!apps/web/app/**
+!apps/web/lib/**
+!apps/web/*.mjs
+!apps/web/tsconfig.json
+**/*.test.ts
+**/.env*

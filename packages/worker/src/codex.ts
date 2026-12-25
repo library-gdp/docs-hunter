@@ -21,8 +21,7 @@ function homeFor(id: string) {
 // Match the complete argument, not a stored PID which may have been reused.
 async function remaining(home: string) {
   const matches: number[] = [];
-  for (const entry of await readdir("/proc")) {
-    if (!/^\d+$/.test(entry)) continue;
+  async function inspect(entry: string) {
     try {
       const [binary, command, ...args] = (
         await readFile("/proc/" + entry + "/cmdline", "utf8")
@@ -43,6 +42,14 @@ async function remaining(home: string) {
       )
         throw error;
     }
+  }
+  // Avoid serial filesystem round trips consuming the cleanup deadline
+  // on busy hosts, while bounding the number of open procfs descriptors.
+  const entries = (await readdir("/proc")).filter((entry) =>
+    /^\d+$/.test(entry),
+  );
+  for (let i = 0; i < entries.length; i += 16) {
+    await Promise.all(entries.slice(i, i + 16).map(inspect));
   }
   return matches;
 }
