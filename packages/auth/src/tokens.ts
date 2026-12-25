@@ -57,7 +57,9 @@ export function tokens(db: Pool, cfg: Config) {
       rows: [row],
     } = await db.query(
       `
-      select session_key, csrf, account, login from auth_tokens where target='web' and resource=$1
+      select session_key, csrf, account, login,
+        greatest(0, floor(extract(epoch from expires - clock_timestamp()) * 1000))::int as remaining
+      from auth_tokens where target='web' and resource=$1
       and session_hash=$2 and revoked is null and expires>clock_timestamp()`,
       [resources.web, hash(id)],
     )
@@ -65,6 +67,7 @@ export function tokens(db: Pool, cfg: Config) {
       ? {
           token: webToken(row.session_key, id),
           csrf: row.csrf as string,
+          expiresInMs: row.remaining as number,
           account: row.account as string,
           login: row.login as string,
         }

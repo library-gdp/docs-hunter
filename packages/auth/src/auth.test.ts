@@ -202,6 +202,8 @@ describe.skipIf(!pg)('OAuth and BFF against PostgreSQL', () => {
     expect((await b.request('/auth/login?next=//evil.example')).status).toBe(400)
     const req = await web(b)
     const session = (await auth.webSession(req))!
+    expect(session.expiresInMs).toBeGreaterThan(0)
+    expect(session.expiresInMs).toBeLessThanOrEqual(30 * 60 * 1000)
     const token = bearer(session.token)
     expect(await auth.verify(token, 'mcp')).toBeNull()
     const identity = (await auth.verify(token, 'web'))!
