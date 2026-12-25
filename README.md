@@ -39,7 +39,7 @@ ChatGPT로 로그인한다. 해당 계정으로 `pnpm --filter @hunter/codex sta
 
 Linux에서 Docker Engine 25 이상, Compose 2.24.4 이상, Bash, OpenSSL을 준비한다.
 저장소 루트에서 위 버전의 Node.js와 pnpm으로 다음을 실행한다. 호스트의
-8870, 4443, 4444 포트가 비어 있어야 한다.
+18870, 15432, 14443, 14444 포트가 비어 있어야 한다.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -62,7 +62,7 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시한다. Folder Properties와 전역 자격 증명 설정은
 [Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
 
-게시 직후 Jenkins가 SSH로 [운영 배포와 스모크 테스트](deploy/README.md#운영-배포-절차)를 자동 실행한다.
+게시 직후 CD 컨테이너가 같은 Jenkins 노드의 호스트 OS에 SSH로 접속해 [운영 배포와 스모크 테스트](deploy/README.md#운영-배포-절차)를 자동 실행한다.
 최초 설치와 기존 DB 분리는 수동으로 진행한다. [설정 파일](docs-hunter.yaml)은 운영 호스트에 둔다.
 설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를

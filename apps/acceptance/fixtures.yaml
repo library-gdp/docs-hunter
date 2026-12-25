@@ -1,10 +1,10 @@
 auth:
-  issuer: https://localhost:4444
-  web: https://127.0.0.1:4443
-  mcp: https://127.0.0.1:4443/mcp
-  port: 4000
+  issuer: https://localhost:14444
+  web: https://127.0.0.1:14443
+  mcp: https://127.0.0.1:14443/mcp
+  port: 14000
 mcp:
-  port: 4001
+  port: 14001
   max_content_bytes: 1048576
 web:
   poll_ms: 500

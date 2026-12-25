@@ -8,8 +8,8 @@ import { join, resolve } from 'node:path'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { expect, test as base } from '@playwright/test'
 
-export const web = 'https://127.0.0.1:4443'
-export const issuer = 'https://localhost:4444'
+export const web = 'https://127.0.0.1:14443'
+export const issuer = 'https://localhost:14444'
 
 function certificate() {
   const cwd = mkdtempSync(join(tmpdir(), 'hunter-'))
@@ -47,7 +47,7 @@ function proxy(tls: ReturnType<typeof certificate>, auth: boolean) {
     const target = request(
       {
         hostname: '127.0.0.1',
-        port: process.env.E2E_EXTERNAL === '1' ? 8870 : auth ? 4000 : mcp ? 4001 : 3000,
+        port: process.env.E2E_EXTERNAL === '1' ? 18870 : auth ? 14000 : mcp ? 14001 : 13000,
         method: req.method,
         path: req.url,
         headers: { ...req.headers, 'x-forwarded-proto': 'https' },
@@ -73,7 +73,7 @@ export const test = base.extend<{ startWorker: () => void }>({
     let worker: ChildProcess | undefined
     try {
       setDefaultCACertificates([...roots, tls.cert.toString()])
-      await Promise.all(servers.map((s, i) => once(s.listen(4443 + i, '127.0.0.1'), 'listening')))
+      await Promise.all(servers.map((s, i) => once(s.listen(14443 + i, '127.0.0.1'), 'listening')))
       for (const url of [
         web,
         web + '/.well-known/oauth-protected-resource/mcp',

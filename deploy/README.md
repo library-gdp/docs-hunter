@@ -9,7 +9,7 @@
 ### 1. 플러그인과 Agent 준비
 
 - Controller에 Pipeline, Git, Docker Pipeline, Credentials Binding, Folders와 [Folder Properties Plugin](https://plugins.jenkins.io/folder-properties/)을 설치한다. Folder Properties는 **Expose these properties at build start** 옵션을 지원하는 버전을 사용한다.
-- 전용 Linux Agent에 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
+- 운영 애플리케이션을 실행할 Linux Agent 한 대에만 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
 - 전역 노드 `docker-host`에서 체크아웃한 뒤 각 단계의 Docker Agent가 `reuseNode true`로 같은 작업 공간과 Docker 데몬을 사용한다. 별도 CI 이미지 빌드는 필요 없다. 노드에서 Docker Hub와 Microsoft Container Registry에 접근할 수 있어야 한다.
 - Prepare는 `docker:29-cli`에서 Docker CLI와 Compose를 작업 공간의 `.ci-home`에 복사한다. Verify는 Node 공식 이미지에서 루트 `package.json`의 pnpm 버전을 설치하고 검증한다. Images와 Publish는 `docker:29-cli`에서 [앱과 Codex 이미지](Dockerfile)를 빌드하고 게시한다.
 - Mock acceptance는 Playwright 공식 이미지에서 실행한다. Node 버전을 통일하기 위해 Verify에서 복사한 Node 실행 파일과 설치된 의존성을 사용하며, 서비스는 Images에서 빌드한 로컬 이미지로 실행한다. `apps/acceptance/package.json`의 `@playwright/test` 버전을 변경할 때 [Jenkinsfile](../Jenkinsfile)의 Playwright 이미지 태그도 맞춘다. 파이프라인 종료 시 작업 공간을 정리한다.
@@ -19,12 +19,11 @@
 
 Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를 만든다. Docker 소켓과 게시 자격 증명을 사용할 수 있으므로 이 폴더에는 신뢰하는 CI 작업만 두고 폴더 설정과 작업 생성·수정 권한을 제한한다.
 
-`docs-hunter`의 **Configure → Folder Properties**에서 다음 네 값을 추가한다.
+`docs-hunter`의 **Configure → Folder Properties**에서 다음 세 값을 추가한다.
 
 | 이름 | 값 |
 | --- | --- |
 | `DOCKER_GID` | Agent에서 `stat -c %g /var/run/docker.sock`을 실행한 결과. 같은 라벨의 노드는 그룹 ID를 통일한다. |
-| `PROD_HOST` | 운영 SSH 호스트 이름 또는 IP (사용자명 제외) |
 | `CONTAINER_REGISTRY` | `docker.io` |
 | `CONTAINER_REPOSITORY` | `<namespace>/docs-hunter` (`<namespace>`는 Docker Hub 사용자명 또는 조직명) |
 
@@ -44,10 +43,12 @@ Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` �
 
 ### 4. 운영 SSH 설정
 
-Linux Agent에 Bash, OpenSSH 클라이언트, tar를 설치한다. 운영 계정에 배포용 공개 키를 등록하고 비대화형 SSH 세션에서 Docker와 Node 24, tar를 실행할 수 있게 한다. Jenkins의 신뢰된 작업 전용 폴더에 다음 자격 증명을 등록한다.
+Deploy Production은 같은 노드에서 `node:24.20.0-bookworm` 컨테이너를 실행한다. Jenkinsfile이 이 단계에서 `PROD_HOST=host.docker.internal`을 지정하므로 Folder Properties에는 추가하지 않는다. Docker의 `host-gateway`를 통해 호스트 OS의 SSH 서버(22번 포트)에 연결할 수 있도록 리스닝 주소와 방화벽을 확인한다. SSH 클라이언트가 Agent UID를 조회할 수 있도록 호스트의 `/etc/passwd`를 읽기 전용으로 마운트한다.
+
+호스트 OS에 SSH 서버를 준비한다. 운영 계정에 배포용 공개 키를 등록하고 비대화형 SSH 세션에서 Docker와 Node 24, tar를 실행할 수 있게 한다. Jenkins의 신뢰된 작업 전용 폴더에 다음 자격 증명을 등록한다.
 
 - `docs-hunter-prod-ssh`는 SSH Username with private key 형식으로 운영 계정명과 비대화형 인증용 전용 개인 키를 등록한다.
-- `docs-hunter-prod-known-hosts`는 Secret file 형식으로 운영 관리자가 검증한 `PROD_HOST`의 OpenSSH known_hosts 파일을 등록한다.
+- `docs-hunter-prod-known-hosts`는 Secret file 형식으로 호스트 키를 별도로 검증한 뒤 `host.docker.internal ssh-ed25519 <공개 키 본문>`처럼 호스트 별칭과 실제 키 종류 및 값을 기록한 OpenSSH known_hosts 파일을 등록한다.
 
 ### 5. 일반 Pipeline 생성
 
