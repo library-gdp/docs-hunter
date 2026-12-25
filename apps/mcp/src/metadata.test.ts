@@ -12,7 +12,7 @@ import { issuer } from '@hunter/auth/issuer'
 import { createMcp } from './app'
 
 const cfg = {
-  web: 'https://docs.example', issuer: 'https://auth.example',
+  web: 'https://docs.example', issuer: 'https://docs.example',
   mcp: 'https://docs.example/mcp',
 }
 const clientMetadataUrl = 'https://client.example/app.json'
@@ -69,7 +69,7 @@ it.skipIf(!pg)('connects via SDK HTTPS client metadata and S256 approval without
     async fetch(input, init) {
       const req = new Request(input, init)
       const target = new URL(req.url)
-      if (target.origin === cfg.web) return mcp.fetch(req)
+      if (target.origin === cfg.web && [url.pathname, '/.well-known/oauth-protected-resource/mcp'].includes(target.pathname)) return mcp.fetch(req)
       if (target.origin === cfg.issuer && target.pathname !== '/register') return server.fetch(req)
       throw Error('Unexpected SDK request')
     },

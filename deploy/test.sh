@@ -140,8 +140,8 @@ export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key P
 : > host/log
 export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
 export BOOTSTRAP=false CODEX_HOME=/srv/login CODEX_UID=1201 CODEX_GID=1202
-export AUTH_ISSUER=https://auth.test WEB_URL=https://web.test MCP_URL=https://web.test/mcp
-export SMOKE_PROJECT=smoke-test SMOKE_TOKEN='secret-$token' EXPECT_URL=$MCP_URL
+export WEB_URL=https://web.test
+export SMOKE_PROJECT=smoke-test SMOKE_TOKEN='secret-$token' EXPECT_URL=$WEB_URL/mcp
 unset SMOKE_MCP_URL
 export POSTGRES_USER='test@user' POSTGRES_PASSWORD='p@ss:/$#%'
 if POSTGRES_PASSWORD= bash deploy/production.sh 2>error; then exit 1; fi
@@ -154,8 +154,8 @@ for invalid in '' 0 65536 abc; do
   if PROD_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
   grep -q PROD_PORT error
 done
-for invalid in 'CODEX_HOME=/' 'CODEX_UID=0' 'CODEX_GID=-1' 'AUTH_ISSUER=http://auth.test' \
-  'WEB_URL=https://web.test/path' 'MCP_URL=https://user@web.test/mcp' 'SMOKE_MCP_URL=http://web.test' \
+for invalid in 'CODEX_HOME=/' 'CODEX_UID=0' 'CODEX_GID=-1' 'WEB_URL=http://web.test' \
+  'WEB_URL=https://web.test/path' 'WEB_URL=https://user@web.test' \
   'SMOKE_TOKEN=' $'SMOKE_TOKEN=bad\nline' $'SMOKE_PROJECT=p\nOTHER=x'; do
   if env "$invalid" bash deploy/production.sh 2>error; then exit 1; fi
   grep -q "${invalid%%=*}" error
@@ -177,7 +177,7 @@ if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
 if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
 grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
-grep -Fxq '  issuer: https://auth.test' "$previous/docs-hunter.yaml"
+grep -Fxq '  web: https://web.test' "$previous/docs-hunter.yaml"
 grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
 [[ $(stat -c %a "$previous/docs-hunter.yaml") == 644 ]]
 mkdir -p fresh/tmp
@@ -188,7 +188,7 @@ if RELEASE_ROOT=$temp/fresh BOOTSTRAP=true bash deploy/production.sh; then exit 
 if CODEX_UID=1300 FAIL=smoke bash deploy/production.sh; then exit 1; fi
 [[ $(tail -1 host/log) == *"$previous/production.env"* ]]
 grep -Fxq CODEX_UID=1201 "$previous/production.env"
-SMOKE_MCP_URL=https://probe.test/mcp EXPECT_URL=https://probe.test/mcp bash deploy/production.sh
+AUTH_ISSUER=https://old.test MCP_URL=https://old.test/mcp SMOKE_MCP_URL=https://old.test/mcp bash deploy/production.sh
 previous=$(readlink host/current)
 unset SMOKE_TOKEN
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.

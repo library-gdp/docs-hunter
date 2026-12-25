@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest'
 import { createMcp } from './app'
 
 const cfg = {
-  web: 'https://docs.example', issuer: 'https://auth.example',
+  web: 'https://docs.example', issuer: 'https://docs.example',
   mcp: 'https://docs.example/mcp',
 }
 const identity = { userId: 'user', realm: 'test', scopes: ['read'], tokenId: 'token' }
@@ -34,7 +34,7 @@ it('advertises OAuth metadata and rejects unauthenticated requests and foreign o
   expect(await (await app.request(path)).json()).toMatchObject({
     resource: cfg.mcp, authorization_servers: [cfg.issuer],
   })
-  expect((await app.request('/mcp', { headers: { Origin: cfg.issuer } })).status).toBe(403)
+  expect((await app.request('/mcp', { headers: { Origin: 'https://foreign.example' } })).status).toBe(403)
   expect(touch).not.toHaveBeenCalled()
 })
 

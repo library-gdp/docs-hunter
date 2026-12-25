@@ -33,11 +33,8 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | `POSTGRES_DB` | 운영 데이터베이스 이름. 예시 `hunter` |
 | `CODEX_HOME` | 호스트의 전용 로그인 디렉터리 절대 경로. 예시 `/var/lib/docs-hunter/codex`. 경로 요소에는 영문, 숫자, 점, 밑줄, 하이픈 사용 |
 | `CODEX_UID`, `CODEX_GID` | 전용 계정의 양수 UID와 GID를 각각 등록. 예시 `1001`, `1001` |
-| `AUTH_ISSUER` | 인증 HTTPS origin. 예시 `https://auth.example.com` |
-| `WEB_URL` | 웹 HTTPS origin. 예시 `https://docs.example.com`. 두 origin 모두 끝에 슬래시를 붙이지 않는다. |
-| `MCP_URL` | MCP 주소. 예시 `https://docs.example.com/mcp` |
+| `WEB_URL` | 웹 HTTPS origin. 예시 `https://docs.example.com`. 경로와 끝 슬래시를 붙이지 않는다. |
 | `SMOKE_PROJECT` | 스모크 전용 프로젝트. 예시 `smoke-test` |
-| `SMOKE_MCP_URL` | 선택 사항. 생략하면 `MCP_URL` 사용. 토큰을 전달할 신뢰된 HTTPS 주소만 지정한다. |
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
 
@@ -94,11 +91,11 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 Publish 성공 즉시 Deploy Production이 SSH로 배포한다. **Build Now도 운영을 갱신한다.** 실행 권한을 제한하고 첫 빌드 전에 아래 준비를 마친다.
 
-운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 두 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
+운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
 ### 운영 파일과 사전 준비
 
-[서버 Codex 로그인](../README.md#운영-compose)은 운영 호스트의 전용 계정으로 유지한다. Jenkins는 [기본 YAML](../docs-hunter.yaml)의 `auth.issuer`, `auth.web`, `auth.mcp`만 교체한다. 각 릴리스에 이 YAML과 Codex 경로·UID·GID가 담긴 `production.env`를 저장한다. YAML은 컨테이너 사용자가 읽을 수 있도록 0644로 두며 상위 릴리스 디렉터리는 0700이다. DB 접속 문자열과 스모크 토큰은 파일에 기록하지 않는다.
+[서버 Codex 로그인](../README.md#운영-compose)은 운영 호스트의 전용 계정으로 유지한다. Jenkins는 [기본 YAML](../docs-hunter.yaml)의 `auth.web`만 `WEB_URL`로 교체한다. OAuth 발급자는 이 주소를 그대로 사용하고 MCP와 스모크 검사는 여기에 `/mcp`를 붙인다. 기존 `AUTH_ISSUER`, `MCP_URL`, `SMOKE_MCP_URL`은 사용하지 않으므로 Folder Properties에서 삭제해도 된다. 각 릴리스에 이 YAML과 Codex 경로·UID·GID가 담긴 `production.env`를 저장한다. YAML은 컨테이너 사용자가 읽을 수 있도록 0644로 두며 상위 릴리스 디렉터리는 0700이다. DB 접속 문자열과 스모크 토큰은 파일에 기록하지 않는다.
 
 기존 설치에서 처음 전환할 때는 이전 릴리스 복구용으로 호스트의 공용 `production.env`와 지정된 YAML을 유지한다. 전환 후에는 Jenkins 설정을 변경하고 다시 빌드한다. Jenkins는 공용 `smoke.env`를 읽지 않는다. 수동 배포는 기존처럼 루트의 `production.env`(DB 접속 문자열과 `CONFIG_FILE` 포함)와 `smoke.env`(주소, 프로젝트, 토큰)를 사용한다. 두 파일은 0600으로 관리한다.
 
@@ -138,7 +135,7 @@ Publish 성공 즉시 Deploy Production이 SSH로 배포한다. **Build Now도 �
    운영 환경 파일을 위 서버 로그인 설정으로 교체하고 워커 계정으로 로그인 상태를 확인한다.
 3. 새 릴리스에서 `docker compose -p docs-hunter -f compose.yaml --env-file /srv/docs-hunter/production.env --env-file images.env`를 공통 명령으로 사용한다.
    `config --quiet`로 점검하고 [수동 배포 순서](../README.md#운영-compose)에 따라
-   이미지 다운로드, 기존 DB 연결 확인, 마이그레이션 1회와 앱 기동을 수행한다. 두 HTTPS 도메인의 프록시 대상을 8870으로 변경한다. `timeout 480 node --env-file=/srv/docs-hunter/smoke.env smoke.mjs`와
+   이미지 다운로드, 기존 DB 연결 확인, 마이그레이션 1회와 앱 기동을 수행한다. 서비스 도메인의 프록시 대상을 8870으로 변경한다. `timeout 480 node --env-file=/srv/docs-hunter/smoke.env smoke.mjs`와
    서비스 다이제스트 확인이 성공한 뒤에만 `current`를 새 디렉터리로 원자적으로 교체하고 트래픽을 연다.
 4. 실패하면 트래픽 차단을 유지하고 신규 워커, Codex와 앱을 차례로 중지한다. 서버 로그인 방식의 이전 릴리스는 스키마 호환성을
    확인한 후 이전 Compose와 프록시 설정을 함께 복원한다. API 키 기반 릴리스로는 복귀하지 않는다.

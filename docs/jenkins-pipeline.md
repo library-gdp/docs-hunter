@@ -69,7 +69,7 @@ CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실�
 
 Publish 성공 직후 승인 없이 [production.sh](../deploy/production.sh)를 실행한다. 체크아웃한 HEAD가 빌드 시 가져온 origin/main과 같고 images.env에 같은 커밋과 빌드 번호가 기록돼 있어야 한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
 
-이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML에 운영 주소를 반영한다. SSH 표준 입력으로 복구 모드, 접속 문자열과 `docs-hunter-prod-smoke-token`을 한 줄씩 전송한 뒤 배포 파일을 전송한다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
+이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 접속 문자열과 `docs-hunter-prod-smoke-token`을 한 줄씩 전송한 뒤 배포 파일을 전송한다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
 
 운영 호스트의 임시 디렉터리에 배포 스크립트, 이미지 목록, Compose 및 생성한 설정을 전송한다. 주소와 프로젝트가 담긴 `smoke.env`는 임시 디렉터리와 함께 정리한다. `production.env`와 `docs-hunter.yaml`은 릴리스별로 보관해 복구 시 이전 값을 사용한다. 최초 설치는 `BOOTSTRAP`을 선택한 경우에만 허용한다. [deploy.sh](../deploy/deploy.sh)가 기존 PostgreSQL에 마이그레이션을 실행하고 서비스를 갱신한다. 스모크 성공 후에만 current가 바뀐다. 원격 명령이 실패하면 빌드도 실패한다. 이미 게시한 이미지와 보관한 파일은 유지된다.
 

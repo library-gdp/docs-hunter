@@ -9,7 +9,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { expect, test as base } from '@playwright/test'
 
 export const web = 'https://127.0.0.1:14443'
-export const issuer = 'https://localhost:14444'
+export const issuer = web
 
 function certificate() {
   const cwd = mkdtempSync(join(tmpdir(), 'hunter-'))
@@ -41,13 +41,13 @@ function certificate() {
   }
 }
 
-function proxy(tls: ReturnType<typeof certificate>, auth: boolean) {
+function proxy(tls: ReturnType<typeof certificate>) {
   return createServer(tls, (req, res) => {
-    const mcp = req.url === '/mcp' || req.url?.startsWith('/.well-known/')
+    const mcp = req.url === '/mcp' || req.url === '/.well-known/oauth-protected-resource/mcp'
     const target = request(
       {
         hostname: '127.0.0.1',
-        port: process.env.E2E_EXTERNAL === '1' ? 18870 : !auth && mcp ? 14001 : 13000,
+        port: process.env.E2E_EXTERNAL === '1' ? 18870 : mcp ? 14001 : 13000,
         method: req.method,
         path: req.url,
         headers: { ...req.headers, 'x-forwarded-proto': 'https' },
@@ -69,11 +69,11 @@ export const test = base.extend<{ startWorker: () => void }>({
     if (!database) throw new Error('TEST_DATABASE_URL required')
     const tls = certificate()
     const roots = getCACertificates()
-    const servers = [proxy(tls, false), proxy(tls, true)]
+    const server = proxy(tls)
     let worker: ChildProcess | undefined
     try {
       setDefaultCACertificates([...roots, tls.cert.toString()])
-      await Promise.all(servers.map((s, i) => once(s.listen(14443 + i, '127.0.0.1'), 'listening')))
+      await once(server.listen(14443, '127.0.0.1'), 'listening')
       for (const url of [
         web,
         web + '/.well-known/oauth-protected-resource/mcp',
@@ -83,7 +83,7 @@ export const test = base.extend<{ startWorker: () => void }>({
       const discovery = await fetch(issuer + '/.well-known/oauth-authorization-server')
       expect(discovery.status).toBe(200)
       expect(await discovery.json()).toMatchObject({ issuer })
-      expect((await fetch(web + '/authorize')).status).toBe(404)
+      expect((await fetch(web + '/authorize')).status).toBe(400)
       await use(() => {
         if (process.env.E2E_EXTERNAL === '1') {
           if (!process.env.E2E_WORKER_START) throw new Error('E2E_WORKER_START required')
@@ -97,10 +97,8 @@ export const test = base.extend<{ startWorker: () => void }>({
         }
       })
     } finally {
-      for (const server of servers) {
-        server.close()
-        server.closeAllConnections()
-      }
+      server.close()
+      server.closeAllConnections()
       setDefaultCACertificates(roots)
       if (worker?.kill('SIGTERM')) await once(worker, 'close')
     }

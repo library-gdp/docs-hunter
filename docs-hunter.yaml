@@ -1,7 +1,5 @@
 auth:
-  issuer: https://auth.example
   web: https://docs.example
-  mcp: https://docs.example/mcp
 
 mcp:
   port: 4001
