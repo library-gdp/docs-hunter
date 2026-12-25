@@ -1,0 +1,14 @@
+FROM docker:29-cli AS docker
+FROM node:24.20.0-bookworm-slim
+
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+COPY package.json /tmp/ci/package.json
+COPY apps/acceptance/package.json /tmp/ci/acceptance.json
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git openssl \
+    && npm install --global "$(node -p 'require("/tmp/ci/package.json").packageManager')" --no-audit --no-fund \
+    && version=$(node -p 'require("/tmp/ci/acceptance.json").devDependencies["@playwright/test"]') \
+    && npx --yes "playwright@$version" install --with-deps chromium \
+    && docker compose version && docker buildx version \
+    && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/ci

@@ -12,7 +12,7 @@ case ${RECOVERY:?} in
     [[ -L current && -f "$previous/images.env" ]]
     # Recovery uses the same production.env as the candidate.
     if ! grep -Fq '${CODEX_HOME:' "$previous/compose.yaml"; then
-      echo 'Previous Compose lacks the server Codex login mount. Manual cutover required. See ops/README.md.' >&2
+      echo 'Previous Compose lacks the server Codex login mount. Manual cutover required. See deploy/README.md.' >&2
       exit 1
     fi
     ;;
@@ -20,7 +20,7 @@ case ${RECOVERY:?} in
 esac
 
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
-cp "$OLDPWD"/{images.env,compose.yaml,ops/smoke.mjs} "$candidate/"
+cp "$OLDPWD"/deploy/{images.env,compose.yaml,smoke.mjs} "$candidate/"
 # Image names in the agent environment would override the pinned release.
 unset WEB_IMAGE AUTH_IMAGE WORKER_IMAGE MCP_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
 for service in AUTH MCP WEB WORKER; do

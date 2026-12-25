@@ -43,21 +43,21 @@ Linux에서 Docker Engine 25 이상, Compose 2.24.4 이상, Bash, OpenSSL을 준
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter @hunter/acceptance exec playwright install --with-deps chromium
-script/compose-test.sh
+deploy/compose-test.sh
 ```
 
 스크립트가 네 이미지를 빌드한 뒤 임시 PostgreSQL에 마이그레이션을 적용하고,
 [Playwright 인수 테스트](apps/acceptance/README.md) 중 원문 확인이 끝나면 모의 워커를 시작한다.
 종료 시 테스트 전용 컨테이너와 볼륨을 삭제한다. 운영 DB나 Codex 설치·로그인이 필요 없다.
-빌드만 하려면 `script/compose-build.sh`, 같은 이미지를 다시 시험하려면
-`SKIP_BUILD=1 script/compose-test.sh`를 실행한다. 두 명령은 공통으로
+빌드만 하려면 `deploy/compose-build.sh`, 같은 이미지를 다시 시험하려면
+`SKIP_BUILD=1 deploy/compose-test.sh`를 실행한다. 두 명령은 공통으로
 `IMAGE_PREFIX`(기본 `docs-hunter`)와 `IMAGE_TAG`(기본 `local`)를 사용한다.
 예를 들어 웹 이미지의 기본 이름은 `docs-hunter-web:local`이다.
 
 ## 운영 Compose
 
-Jenkins 배포와 복구 절차는 [운영 안내](ops/README.md)를 따른다. 수동 배포 시
-[compose.yaml](compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
+Jenkins 배포와 복구 절차는 [운영 안내](deploy/README.md)를 따른다. 수동 배포 시
+[compose.yaml](deploy/compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
 설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
