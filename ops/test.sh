@@ -5,9 +5,8 @@ for file in ops/*.sh; do bash -n "$file"; done
 node --check ops/smoke.mjs
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-cp -r ops "$temp/"
+cp -r ops compose.yaml "$temp/"
 cd "$temp"
-touch compose.yaml
 export RELEASE_ROOT=$temp/host PATH=$temp:$PATH
 mkdir "$RELEASE_ROOT"
 echo POSTGRES_PASSWORD=test > host/production.env
@@ -45,6 +44,11 @@ previous=$(readlink host/current)
 reject
 export RECOVERY=compatible
 : > host/log
+echo '      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}' > "$previous/compose.yaml"
+reject 2>error
+grep -q 'Manual cutover required' error
+[[ ! -s host/log && $(readlink host/current) == "$previous" ]]
+cp compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log

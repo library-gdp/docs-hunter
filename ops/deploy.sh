@@ -8,7 +8,14 @@ flock -n 9
 previous=$(readlink -f current || true)
 case ${RECOVERY:?} in
   bootstrap) [[ ! -e current && ! -L current ]] ;;
-  compatible) [[ -L current && -f "$previous/images.env" ]] ;;
+  compatible)
+    [[ -L current && -f "$previous/images.env" ]]
+    # Recovery uses the same production.env as the candidate.
+    if ! grep -Fq '${CODEX_HOME:' "$previous/compose.yaml"; then
+      echo 'Previous Compose lacks the server Codex login mount. Manual cutover required. See ops/README.md.' >&2
+      exit 1
+    fi
+    ;;
   *) echo 'Schema compatibility unverified. Stop for manual recovery planning.' >&2; exit 1 ;;
 esac
 
