@@ -53,11 +53,16 @@ deploy/compose-test.sh
 빌드만 하려면 `deploy/compose-build.sh`, 같은 이미지를 다시 시험하려면
 `SKIP_BUILD=1 deploy/compose-test.sh`를 실행한다. 두 명령은 공통으로
 `IMAGE_PREFIX`(기본 `docs-hunter`)와 `IMAGE_TAG`(기본 `local`)를 사용한다.
-예를 들어 통합 이미지의 기본 이름은 `docs-hunter-app:local`이다.
+기본 이미지 이름은 `docs-hunter-app:local`과 `docs-hunter-codex:local`이다.
 
 ## 운영 Compose
 
-Jenkins CI 설정과 별도 운영 배포·복구 절차는 [운영 안내](deploy/README.md)를 따른다. 수동 배포 시
+Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한다.
+[검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면 앱과 Codex 이미지를 Docker Hub의
+`<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시한다. Folder Properties와 전역 자격 증명 설정은
+[Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
+
+[별도 운영 배포·복구 절차](deploy/README.md#별도-운영-배포-절차)에 따라 수동 배포 시
 [compose.yaml](deploy/compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
 설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를

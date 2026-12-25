@@ -83,9 +83,8 @@ pipeline {
           args "--group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
         }
       }
-      when { beforeAgent true; branch 'main'; expression { !env.CHANGE_ID } }
       steps {
-        withCredentials([usernamePassword(credentialsId: 'docs-hunter-registry', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
+        withCredentials([usernamePassword(credentialsId: 'gdp-docker-common-credentials', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
           sh 'sh deploy/publish.sh'
         }
         archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true

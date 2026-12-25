@@ -50,6 +50,16 @@ grep -Fxq "APP_IMAGE=example.org:5000/org/docs-app@sha256:$(printf '%064d' 0)" d
 grep -Fxq "push example.org:5000/org/docs-app:$IMAGE_TAG" host/log
 [[ $(grep -c '@sha256:' deploy/images.env) == 2 ]]
 grep -Fxq "CODEX_IMAGE=example.org:5000/org/docs-codex@sha256:$(printf '%064d' 0)" deploy/images.env
+# Folder Properties supply the repository prefix for both images.
+: > host/log
+CONTAINER_REGISTRY=docker.io CONTAINER_REPOSITORY=org/docs-hunter sh deploy/publish.sh
+grep -Fxq "login docker.io -u test --password-stdin" host/log
+for image in app codex; do
+  repo="docker.io/org/docs-hunter-$image"
+  grep -Fxq "tag ci-$image:$IMAGE_TAG $repo:$IMAGE_TAG" host/log
+  grep -Fxq "push $repo:$IMAGE_TAG" host/log
+  grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
+done
 reject() {
   if bash deploy/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
 }
