@@ -5,7 +5,7 @@ import { database, hash, loadConfig, random } from './common'
 import { tokens } from './tokens'
 
 export type { Identity } from './tokens'
-export { provision } from './common'
+export { provision, loadConfig } from './common'
 
 export function createAuth(cfg = loadConfig(), db = database()) {
   const api = tokens(db, cfg)
@@ -150,7 +150,7 @@ export function createAuth(cfg = loadConfig(), db = database()) {
         .get('cookie')
         ?.match(/(?:^|;\s*)__Host-session=([\w-]{43})(?:;|$)/)?.[1]
       const session = await api.session(id ?? '')
-      return session ? { token: session.token, csrf: session.csrf } : null
+      return session ? { token: session.token, csrf: session.csrf, expiresInMs: session.expiresInMs } : null
     },
     challenge: () =>
       new Response(null, {
