@@ -1,9 +1,9 @@
-import { createCodexProvider } from "./codex";
+import { createGatewayProvider } from "./gateway";
 import { serve } from "./service";
 
 try {
   await serve(
-    [createCodexProvider()],
+    [createGatewayProvider()],
     [{ name: "mock", async cleanup() {} }],
   );
 } catch {

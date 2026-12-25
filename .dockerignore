@@ -6,6 +6,8 @@
 !packages/*/src/**
 !packages/*/migrations/**
 !packages/worker/test/mock.ts
+!apps/codex/package.json
+!apps/codex/src/**
 !apps/mcp/package.json
 !apps/mcp/src/**
 !apps/web/package.json

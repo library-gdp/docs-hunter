@@ -1,17 +1,12 @@
 services:
   db:
     ports: !override ["127.0.0.1::5432"]
-  app:
-    command: ["node", "start.mjs", "--mock"]
-    user: node
-    volumes: !override
-      - type: bind
-        source: ${CONFIG_FILE:-./docs-hunter.yaml}
-        target: /srv/docs-hunter.yaml
-        read_only: true
-        bind:
-          create_host_path: false
+  codex: !reset null
+  worker:
+    command: ["node", "--import", "tsx", "test/mock.ts"]
+    networks: !override [default]
+    depends_on: !override
+      db:
+        condition: service_healthy
     environment:
-      CODEX_UID: !reset null
-      CODEX_GID: !reset null
-      CODEX_HOME: !reset null
+      CODEX_GATEWAY_URL: !reset null

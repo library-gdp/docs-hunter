@@ -1,4 +1,3 @@
-import { cleanupCodex } from "../src/codex";
 import { serve } from "../src/service";
 
 await serve(
@@ -37,5 +36,4 @@ await serve(
       },
     },
   ],
-  [{ name: "codex", cleanup: cleanupCodex }],
 );

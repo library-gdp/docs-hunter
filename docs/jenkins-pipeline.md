@@ -1,6 +1,6 @@
 # Jenkins 파이프라인 실행 흐름
 
-Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 통합 이미지를 빌드한 뒤, 같은 이미지로 인수 테스트를 통과하면 Docker Hub에 게시하고 산출물을 보관한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
+Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 앱과 Codex 이미지를 빌드한 뒤, 앱 이미지로 인수 테스트를 통과하면 두 이미지를 Docker Hub에 게시하고 산출물을 보관한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
 
 ## 실행 환경과 단계 간 공유
 
@@ -10,7 +10,7 @@ Jenkins Controller가 파이프라인 실행을 조율한다. 전역 `agent { la
 | --- | --- | --- | --- |
 | 1 | Prepare | `docker:29-cli` | Docker CLI와 Compose 플러그인 |
 | 2 | Verify | `node:24.20.0-bookworm` | Node, pnpm, 설치된 의존성, 이미지 이름과 태그 |
-| 3 | Images | `docker:29-cli` | 호스트에 빌드한 통합 앱 이미지 |
+| 3 | Images | `docker:29-cli` | 호스트에 빌드한 앱 및 Codex 이미지 |
 | 4 | Mock acceptance | `mcr.microsoft.com/playwright:v1.66.0-noble` | 같은 이미지로 실행한 인수 테스트 결과 |
 | 5 | Publish | `docker:29-cli` | 레지스트리 이미지와 Jenkins 보관 파일 |
 
@@ -35,9 +35,10 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 
 ## 3. Images — 서비스 이미지 빌드
 
-[deploy/compose-build.sh](../deploy/compose-build.sh)가 저장소 루트를 빌드 컨텍스트로 사용한다. [deploy/Dockerfile](../deploy/Dockerfile)에서 웹, 인증, MCP, 워커를 하나의 이미지로 빌드한다.
+[deploy/compose-build.sh](../deploy/compose-build.sh)가 저장소 루트를 빌드 컨텍스트로 사용한다. [deploy/Dockerfile](../deploy/Dockerfile)에서 웹, 인증, MCP, 워커를 하나의 앱 이미지로 빌드한다. 같은 태그의 `docs-hunter-ci-codex` 이미지는 SDK와 네이티브 CLI를 포함한다.
+[이미지 검사](../deploy/check-images.sh)는 네트워크를 끄고 앱의 SDK 제외 여부, 비루트 CLI 실행과 로그인 없는 게이트웨이의 상태 응답을 검사한다.
 
-통합 이미지의 로컬 이름은 `docs-hunter-ci-app:<커밋 SHA>-<빌드 번호>`다. 이 단계에서는 통합 이미지를 호스트 Docker 데몬에 저장한다. 이후 두 단계가 같은 태그로 이미지를 찾는다.
+호스트 Docker 데몬에 `docs-hunter-ci-app`과 `docs-hunter-ci-codex`를 같은 `<커밋 SHA>-<빌드 번호>` 태그로 저장한다.
 
 ## 4. Mock acceptance — 임시 환경에서 인수 테스트
 
@@ -52,14 +53,14 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 
 앞의 네 단계가 모두 성공하면 Publish를 실행한다. `docs-hunter` 폴더에서 **Expose these properties at build start**를 활성화해 빌드 시작 시점부터 `DOCKER_GID`, `CONTAINER_REGISTRY=docker.io`, `CONTAINER_REPOSITORY=<namespace>/docs-hunter`를 제공한다.
 
-Publish의 `withCredentials` 블록에서만 전역 자격 증명 `gdp-docker-common-credentials`의 Docker Hub 사용자명과 Personal Access Token을 `REGISTRY_USER`, `REGISTRY_PASSWORD`로 [deploy/publish.sh](../deploy/publish.sh)에 전달한다. 스크립트는 로컬 이미지에 `docker.io/<namespace>/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 태그를 붙여 게시한다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
+Publish의 `withCredentials` 블록에서만 전역 자격 증명 `gdp-docker-common-credentials`의 Docker Hub 사용자명과 Personal Access Token을 `REGISTRY_USER`, `REGISTRY_PASSWORD`로 [deploy/publish.sh](../deploy/publish.sh)에 전달한다. 스크립트는 두 이미지를 `docker.io/<namespace>/docs-hunter-app`과 `docker.io/<namespace>/docs-hunter-codex`에 같은 `<커밋 SHA>-<빌드 번호>` 태그로 게시한다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
 
-통합 이미지의 푸시와 SHA-256 다이제스트 확인이 모두 성공하면 Jenkins가 다음 파일을 보관하고 지문을 기록한다.
+앱과 Codex 이미지의 푸시와 SHA-256 다이제스트 확인이 모두 성공하면 Jenkins가 다음 파일을 보관하고 지문을 기록한다.
 
-- `deploy/images.env`에는 `APP_IMAGE`가 `저장소@sha256:다이제스트` 형식으로 기록된다. 이 값으로 게시 당시의 이미지를 지정할 수 있다.
+- `deploy/images.env`에는 `APP_IMAGE`와 `CODEX_IMAGE`가 `저장소@sha256:다이제스트` 형식으로 기록된다. 이 값으로 게시 당시의 이미지를 지정할 수 있다.
 - [deploy/compose.yaml](../deploy/compose.yaml)은 해당 커밋에서 이 변수를 참조하는 서비스 구성이다.
 
-게시 도중 실패하면 이미 푸시한 이미지가 레지스트리에 남을 수 있다. 앱이 게시됐는지 확인할 때는 해당 빌드의 성공 여부와 보관된 `images.env`를 함께 확인한다.
+게시 도중 실패하면 이미 푸시한 이미지가 레지스트리에 남을 수 있다. 두 이미지가 모두 게시됐는지 확인할 때는 해당 빌드의 성공 여부와 보관된 `images.env`를 함께 확인한다.
 
 ## 실패와 종료 처리
 

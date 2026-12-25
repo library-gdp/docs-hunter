@@ -56,7 +56,12 @@ pipeline {
           args "--group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
         }
       }
-      steps { sh 'sh deploy/compose-build.sh' }
+      steps {
+        sh '''
+          sh deploy/compose-build.sh
+          sh deploy/check-images.sh
+        '''
+      }
     }
     stage('Mock acceptance') {
       agent {

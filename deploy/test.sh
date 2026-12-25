@@ -22,6 +22,9 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
+    if [[ $* == *"exec -T db psql"* ]]; then
+      if [[ ${FAIL:-} == busy ]]; then echo f; else echo t; fi
+    fi
     if [[ $* == *"run --rm --no-deps --pull never --user node app pnpm migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
 esac
@@ -45,14 +48,18 @@ sh deploy/publish.sh
 grep -Fxq "login example.org:5000 -u test --password-stdin" host/log
 grep -Fxq "APP_IMAGE=example.org:5000/org/docs-app@sha256:$(printf '%064d' 0)" deploy/images.env
 grep -Fxq "push example.org:5000/org/docs-app:$IMAGE_TAG" host/log
-[[ $(grep -c '@sha256:' deploy/images.env) == 1 ]]
-# Folder Properties supply the repository prefix without the app suffix.
+[[ $(grep -c '@sha256:' deploy/images.env) == 2 ]]
+grep -Fxq "CODEX_IMAGE=example.org:5000/org/docs-codex@sha256:$(printf '%064d' 0)" deploy/images.env
+# Folder Properties supply the repository prefix for both images.
 : > host/log
 CONTAINER_REGISTRY=docker.io CONTAINER_REPOSITORY=org/docs-hunter sh deploy/publish.sh
 grep -Fxq "login docker.io -u test --password-stdin" host/log
-grep -Fxq "tag ci-app:$IMAGE_TAG docker.io/org/docs-hunter-app:$IMAGE_TAG" host/log
-grep -Fxq "push docker.io/org/docs-hunter-app:$IMAGE_TAG" host/log
-grep -Fxq "APP_IMAGE=docker.io/org/docs-hunter-app@sha256:$(printf '%064d' 0)" deploy/images.env
+for image in app codex; do
+  repo="docker.io/org/docs-hunter-$image"
+  grep -Fxq "tag ci-$image:$IMAGE_TAG $repo:$IMAGE_TAG" host/log
+  grep -Fxq "push $repo:$IMAGE_TAG" host/log
+  grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
+done
 reject() {
   if bash deploy/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
 }
@@ -72,9 +79,19 @@ cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log
+FAIL=busy reject
+! grep -q ' stop ' host/log
+: > host/log
 FAIL=smoke reject
-[[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 2 ]]
+[[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
+# The previous integrated app still needs CODEX_BIN and exclusive access to the login.
+sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"
+: > host/log
+FAIL=smoke reject
+grep -q ' stop app$' host/log
+grep -q ' stop codex$' host/log
+[[ $(tail -1 host/log) == *"$previous/compose.yaml"*"120 app" ]]
 bash deploy/deploy.sh
 [[ $(readlink host/current) != "$previous" ]]
 sed -i 's/@sha256:.*/:latest/' deploy/images.env

@@ -1,5 +1,5 @@
 // Keep a native turn alive until the test kills this Node process.
-import { createRenderer } from "../src/index";
+import { createRenderer } from "@hunter/renderer";
 import { loopback } from "./loopback";
 
 const [id, jobId, port, codexHome] = process.argv.slice(2);

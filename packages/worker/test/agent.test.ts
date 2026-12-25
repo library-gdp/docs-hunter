@@ -4,11 +4,9 @@ import {
   validateHtml,
   type AgentProvider,
   type Session,
-  createCodexProvider,
   instructions,
 } from "../src/index";
 import { configure } from "../src/service";
-import type { Thread } from "@openai/codex-sdk";
 const attempt = {
   id: crypto.randomUUID(),
   number: 1,
@@ -130,42 +128,4 @@ it("rejects non-static or discarded tags including handlers on body", () => {
   expect(
     validateHtml("<h1>Title</h1><table><tr><td>&lt;code&gt;</td></tr></table>"),
   ).toContain("<td>&lt;code&gt;</td>");
-});
-
-it("isolates Codex, never accepts a partial response and starts a new thread on retry", async () => {
-  const run = vi
-    .fn()
-    .mockResolvedValueOnce({ usage: null, finalResponse: "<p>partial</p>" })
-    .mockResolvedValueOnce({ usage: {}, finalResponse: "<p>final</p>" });
-  const startThread = vi.fn(() => ({ run }) as unknown as Thread);
-  const provider = createCodexProvider({binary: "/unused/codex", codexHome: "/unused"}, () => ({ startThread }));
-  const renderer = createRenderer(provider, 5000);
-  expect(await renderer.render(attempt, version)).toEqual({
-    stage: "runTurn",
-    code: "PROVIDER_UNAVAILABLE",
-  });
-  expect(
-    await renderer.render(
-      { ...attempt, id: crypto.randomUUID(), number: 2 },
-      version,
-    ),
-  ).toEqual({ html: "<p>final</p>" });
-  expect(startThread).toHaveBeenCalledTimes(2);
-  expect(startThread).toHaveBeenCalledWith(
-    expect.objectContaining({
-      sandboxMode: "read-only",
-      approvalPolicy: "never",
-      networkAccessEnabled: false,
-      webSearchMode: "disabled",
-    }),
-  );
-  expect(run).toHaveBeenCalledTimes(2);
-  for (const [input, options] of run.mock.calls) {
-    expect(JSON.parse(input)).toEqual({
-      renderPrompt: "table",
-      rawDocument: { format: "text", content: "secret" },
-    });
-    expect(options.signal.aborted).toBe(true);
-  }
-  await provider.cleanup(attempt.id);
 });

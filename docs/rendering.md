@@ -14,7 +14,7 @@ Session.close()
 AgentProvider.cleanup(attemptId)
 ```
 
-초기 렌더링 에이전트는 Codex다. 워커 기동 시 설정 파일을 읽고 [Codex 어댑터](agent-api.md#codex-어댑터)를 내부 Renderer에 주입한다. 어댑터는 OpenAI의 공식 TypeScript 패키지 `@openai/codex-sdk`를 호출한다. Claude Code와 OpenCode는 향후 확장 후보로 둔다.
+초기 렌더링 에이전트는 Codex다. 워커 기동 시 설정 파일을 읽고 [Codex 어댑터](agent-api.md#codex-어댑터)를 내부 Renderer에 주입한다. 전용 HTTP 게이트웨이가 OpenAI의 공식 TypeScript 패키지 `@openai/codex-sdk`를 호출한다. Claude Code와 OpenCode는 향후 확장 후보로 둔다.
 
 ## 설정 파일
 
@@ -27,7 +27,7 @@ renderer:
   max_attempts: 3
 ```
 
-설정 교체 후 워커 재시작 시 적용한다. 미등록 공급자, 누락된 자격 증명, 양수가 아닌 제한값은 기동 오류로 처리한다. SDK는 docs-hunter 서버에 설치된 네이티브 Codex CLI와 서버 전용 계정의 ChatGPT 로그인을 사용한다. 기동 시 `codex login status`로 확인한다. Compose는 통합 앱에 실행 파일을 읽기 전용으로 연결하고 토큰 갱신을 위해 전용 `CODEX_HOME`을 워커 전용 UID·GID로 읽고 쓰게 한다. 복구를 위해 각 시도에 실제 공급자와 시도 ID를 기록한다.
+설정 교체 후 워커 재시작 시 적용한다. 미등록 공급자, 누락된 게이트웨이 URL, 양수가 아닌 제한값은 기동 오류로 처리한다. [Codex 게이트웨이](codex-container.md)가 네이티브 CLI와 전용 계정의 ChatGPT 로그인을 확인한다. 워커는 준비 검사 실패 시 선점을 보류하고 회수 루프를 유지한다. 복구를 위해 각 시도에 실제 공급자와 시도 ID를 기록한다.
 
 ## 한 번의 시도
 

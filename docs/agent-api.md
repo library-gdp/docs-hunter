@@ -22,7 +22,7 @@ renderer = createRenderer(provider, seconds(120))
 
 | 인자 | 타입 | 설명 |
 | --- | --- | --- |
-| `provider` | `AgentProvider` | 설정에 지정한 이름으로 찾은 공급자 어댑터 객체다. 이 객체가 실제 에이전트 SDK를 호출한다. |
+| `provider` | `AgentProvider` | 설정에 지정한 이름으로 찾은 공급자 어댑터 객체다. Codex의 경우 내부 HTTP 게이트웨이를 호출한다. |
 | `timeout` | `Duration` | 세션 생성부터 최종 응답까지 허용하는 시간이다. 양수인 `timeout_seconds`를 시간 값으로 변환한다. |
 
 시작 코드는 반환된 `Renderer`를 워커에 전달한다. 여러 작업이 같은 렌더러를 동시에 사용해도 세션, 제한 시간과 취소 범위는 호출마다 독립적이다.
@@ -98,7 +98,7 @@ Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`�
 
 [OpenAI Codex SDK의 TypeScript 사용법](https://github.com/openai/codex/blob/main/sdk/typescript/README.md)에 따라 내부 계약을 다음과 같이 구현한다.
 
-- SDK 실행 경로는 docs-hunter 서버의 네이티브 Codex CLI로 지정한다. 워커는 기동 시 전용 계정의 ChatGPT 로그인을 확인한다. 시도별 정리 대상에서 공유 로그인 디렉터리는 제외한다.
+- 워커의 open은 로컬 세션을 생성하고 runTurn은 [내부 API](codex-container.md)로 요청한다. 게이트웨이는 준비 검사와 원격 open에서 이미지에 포함된 CLI로 전용 계정의 ChatGPT 로그인을 확인한다. 원격 open 오류는 해당 단계로 기록한다. 시도별 정리 대상에서 공유 로그인 디렉터리는 제외한다.
 - `open`은 시도 ID에 실행 자원을 연결하고 `codex.startThread()`로 새 스레드를 만든다. 재시도에도 이전 스레드를 이어 쓰지 않는다.
 - `runTurn`은 남은 시간과 호출 취소를 반영한 `AbortSignal`을 `thread.run(input, { signal })`에 전달한다. 성공한 호출의 `finalResponse`만 워커의 HTML 검증 단계로 넘긴다.
 - `cancel`은 실행 중단을 요청한다. `close`와 `cleanup`은 어댑터가 구현할 정리 계약이다. 취소 신호를 보낸 뒤에도 실행 자원이 남는지 확인한다. 워커 강제 종료 후에는 별도 회수 작업이 시도 ID로 해당 자원만 정리할 수 있어야 한다.

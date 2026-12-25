@@ -22,9 +22,10 @@ esac
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/deploy/{images.env,compose.yaml,smoke.mjs} "$candidate/"
 # Image names in the agent environment would override the pinned release.
-unset APP_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
+unset APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
 grep -Eq '^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
-[[ $(wc -l < "$candidate/images.env") == 2 ]]
+grep -Eq '^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
+[[ $(wc -l < "$candidate/images.env") == 3 ]]
 [[ -s production.env && ( $RECOVERY == bootstrap || -s smoke.env ) ]]
 compose() {
   local release=$1
@@ -32,27 +33,62 @@ compose() {
   docker compose -p docs-hunter -f "$release/compose.yaml" --env-file "$root/production.env" \
     --env-file "$release/images.env" "$@"
 }
+split_release() {
+  grep -Fq '${CODEX_IMAGE:' "$1/compose.yaml"
+}
 activate() {
-  compose "$1" up -d --no-deps --pull never --wait --wait-timeout 120 app
+  local release=$1
+  local up=(up -d --no-deps --pull never --wait --wait-timeout 120)
+  if split_release "$release"; then
+    compose "$release" "${up[@]}" codex || return 1
+    compose "$release" "${up[@]}" app worker
+  else
+    compose "$release" "${up[@]}" app
+  fi
+}
+idle() {
+  # The operator blocks incoming writes during cutover. Check again after stop
+  # to catch a claim racing the first check in the old PID namespace.
+  [[ $(compose "$1" exec -T db psql -U hunter -d hunter -Atc \
+    "SELECT NOT EXISTS (SELECT FROM jobs WHERE status='rendering')
+        AND NOT EXISTS (SELECT FROM render_attempts WHERE cleanup_at IS NOT NULL)") == t ]]
 }
 recover() {
   trap - EXIT
   echo "Deployment failed ($candidate)." >&2
+  compose "$candidate" stop worker
+  compose "$candidate" stop codex
   if [[ $RECOVERY == compatible ]]; then
     echo "Restoring $previous" >&2
     activate "$previous" || echo 'Recovery failed. Operator intervention required.' >&2
   else
-    compose "$candidate" stop app || true
+    compose "$candidate" stop app
   fi
   exit 1
 }
 
 if [[ $RECOVERY == compatible ]]; then
-  compose "$previous" pull app
+  if split_release "$previous"; then
+    compose "$previous" pull app codex
+  else
+    compose "$previous" pull app
+  fi
 fi
-compose "$candidate" pull db app
+compose "$candidate" pull db app codex
 compose "$candidate" up -d --no-recreate --wait --wait-timeout 120 db
 compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
+if [[ $RECOVERY == compatible ]]; then
+  idle "$previous" || { echo 'Drain active jobs and pending cleanup first.' >&2; exit 1; }
+  if split_release "$previous"; then
+    compose "$previous" stop worker
+  else
+    compose "$previous" stop app
+  fi
+  if ! idle "$previous"; then
+    activate "$previous"
+    exit 1
+  fi
+fi
 trap recover EXIT
 activate "$candidate"
 if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then

@@ -1,4 +1,4 @@
 export * from "./agent";
-export * from "./codex";
+export * from "./gateway";
 export * from "./queue";
 export * from "./html";

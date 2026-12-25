@@ -32,31 +32,67 @@ services:
       <<: *health
       test: ["CMD", "node", "gateway.mjs", "--check"]
     tmpfs: [/tmp]
-    volumes:
+    user: node
+    volumes: &config
       - type: bind
         source: ${CONFIG_FILE:-./docs-hunter.yaml}
         target: /srv/docs-hunter.yaml
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ${CODEX_BIN:?required}
-        target: /usr/local/bin/codex
-        read_only: true
-        bind:
-          create_host_path: false
+    environment: &env
+      DATABASE_URL: postgres://hunter:${POSTGRES_PASSWORD:?required}@db:5432/hunter
+      CONFIG_PATH: /srv/docs-hunter.yaml
+      HOME: /tmp
+
+  worker:
+    image: ${APP_IMAGE:?required}
+    init: true
+    restart: unless-stopped
+    user: node
+    working_dir: /srv/packages/worker
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    networks: [default, codex-api]
+    volumes: *config
+    environment:
+      <<: *env
+      CODEX_GATEWAY_URL: http://codex:8080
+    depends_on:
+      db:
+        condition: service_healthy
+      codex:
+        condition: service_healthy
+
+  codex:
+    image: ${CODEX_IMAGE:?required}
+    init: true
+    restart: unless-stopped
+    user: "${CODEX_UID:?required}:${CODEX_GID:?required}"
+    networks: [codex-api, codex-egress]
+    cpus: 2
+    mem_limit: 1g
+    pids_limit: 256
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    environment:
+      HOME: /tmp
+      CODEX_HOME: /var/lib/codex
+      CODEX_BIND: 0.0.0.0
+    volumes:
       - type: bind
         source: ${CODEX_HOME:?required}
         target: /var/lib/codex
         bind:
           create_host_path: false
-    environment:
-      DATABASE_URL: postgres://hunter:${POSTGRES_PASSWORD:?required}@db:5432/hunter
-      CONFIG_PATH: /srv/docs-hunter.yaml
-      CODEX_UID: ${CODEX_UID:?required}
-      CODEX_GID: ${CODEX_GID:?required}
-      HOME: /tmp
-      CODEX_HOME: /var/lib/codex
+    healthcheck:
+      <<: *health
+      timeout: 7s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1))"]
+
+networks:
+  default: {}
+  codex-api:
+    internal: true
+  codex-egress: {}
 
 volumes:
   data:
