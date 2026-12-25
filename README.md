@@ -56,7 +56,7 @@ deploy/compose-test.sh
 
 ## 운영 Compose
 
-Jenkins 배포와 복구 절차는 [운영 안내](deploy/README.md)를 따른다. 수동 배포 시
+Jenkins CI 설정과 별도 운영 배포·복구 절차는 [운영 안내](deploy/README.md)를 따른다. 수동 배포 시
 [compose.yaml](deploy/compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
 설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를

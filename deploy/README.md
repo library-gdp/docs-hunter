@@ -6,25 +6,30 @@
 
 ## Jenkins 준비
 
-- Multibranch Declarative Pipeline에서 [Jenkinsfile](../Jenkinsfile)을 사용한다. 신뢰할 수 있는 main 배포 작업만 운영 노드와 게시 자격 증명에 접근하도록 Jenkins 권한을 격리한다. PR의 Jenkinsfile이 이 권한을 얻지 않도록 한다.
+- Multibranch Declarative Pipeline에서 [Jenkinsfile](../Jenkinsfile)을 사용한다. 신뢰할 수 있는 main 작업만 게시 자격 증명에 접근하도록 Jenkins 권한을 격리한다. PR의 Jenkinsfile이 이 권한을 얻지 않도록 한다.
 - Controller에 Docker Pipeline 플러그인을 설치하고 전용 Linux Agent에 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
-- 각 Agent에서 저장소 루트 기준으로 `docker build -f deploy/Dockerfile.ci -t docs-hunter-ci:local .`을 실행한다. Dockerfile.ci, Node, pnpm 또는 Playwright 버전 변경 시 다시 빌드한다. Jenkins가 매 실행마다 이 이미지로 일회성 컨테이너를 시작한다. 서비스 이미지 네 개는 별도 [Dockerfile](Dockerfile)로 빌드한다.
+- 각 Agent에서 저장소 루트 기준으로 `docker build -f deploy/Dockerfile.ci -t docs-hunter-ci:local .`을 실행한다. Dockerfile.ci, Node, pnpm 또는 Playwright 버전 변경 시 다시 빌드한다. Jenkins가 매 실행마다 이 이미지로 일회성 컨테이너 하나를 시작해 모든 단계를 실행한다. 서비스 이미지 네 개는 별도 [Dockerfile](Dockerfile)로 빌드한다.
 - Jenkins 전역 환경 변수 `DOCKER_GID`에 Agent의 `stat -c %g /var/run/docker.sock` 결과를 지정한다. 같은 라벨의 노드는 소켓 그룹 번호를 통일한다. Compose가 작업 공간의 테스트 설정을 마운트하므로 Agent와 Docker 호스트에서 작업 공간의 절대 경로가 같아야 한다.
 - CI는 호스트 네트워크로 루프백의 PostgreSQL과 서비스에 접속한다. [테스트 포트](../apps/acceptance/README.md)를 비우고 호스트당 실행 슬롯을 하나로 제한한다. Docker 소켓은 호스트 제어 권한을 주므로 신뢰하지 않는 PR은 별도의 폐기 가능한 호스트에서 격리한다.
-- 신뢰된 main 작업에 환경 변수 `CONTAINER_REGISTRY=registry.example.org:5000`, `CONTAINER_REPOSITORY=team/docs-hunter`와 사용자/암호 자격 증명 `docs-hunter-registry`를 설정한다. 로그인 대상은 관리자가 지정하고 빌드 요청자가 변경할 수 없게 한다. 인수 테스트 성공 후 `DEPLOY=false`여도 `registry.example.org:5000/team/docs-hunter-web:<커밋 SHA>-<빌드 번호>` 형식으로 auth, mcp, web, worker를 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 레지스트리에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.
-- 운영 호스트를 전용 Linux 에이전트 `docs-hunter-production`으로 등록한다. Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시가 루프백의 웹, 인증, MCP 및 메타데이터 경로를 연결해야 한다.
+- 신뢰된 main 작업에 환경 변수 `CONTAINER_REGISTRY=registry.example.org:5000`, `CONTAINER_REPOSITORY=team/docs-hunter`와 사용자/암호 자격 증명 `docs-hunter-registry`를 설정한다. 로그인 대상은 관리자가 지정하고 빌드 요청자가 변경할 수 없게 한다. 인수 테스트 성공 후 `registry.example.org:5000/team/docs-hunter-web:<커밋 SHA>-<빌드 번호>` 형식으로 auth, mcp, web, worker를 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 레지스트리에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.
 
-## 운영 파일과 승인
+## 별도 운영 배포 절차
+
+Jenkins는 이미지 게시와 산출물 보관으로 종료한다. 운영 배포와 스모크는 파이프라인에서 실행하지 않는다.
+
+운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시가 루프백의 웹, 인증, MCP 및 메타데이터 경로를 연결해야 한다.
+
+### 운영 파일과 승인
 
 `/srv/docs-hunter/production.env`에는 URL 안전한 `POSTGRES_PASSWORD`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_BIN`, `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
 
 `/srv/docs-hunter/smoke.env`에는 `SMOKE_MCP_URL`(HTTPS MCP 주소), `SMOKE_PROJECT`(테스트 전용 프로젝트), `SMOKE_TOKEN`(해당 프로젝트 읽기·쓰기 전용 계정의 MCP 토큰)을 둔다. 두 파일 권한은 0600이다. 최초 설치 시 서버가 시작되면 [계정과 권한을 준비](../README.md)하고 MCP 로그인을 승인해 15분 안에 완성된 파일을 원자적으로 이동한다. 이후 배포 전에는 토큰 만료 여부도 확인한다.
 
 1. 별도 격리 환경에서 [실제 공급자 검증](../docs/tech-stack.md)을 끝낸다. 운영 DB 백업을 복원한 환경에서 새 스키마에 이전 이미지가 동작하고 운영 설정과 호환되는지 확인한다. 호환되지 않으면 자동 배포를 중지한다. 쓰기 중단 시점, 백업 복원과 데이터 대조, 이전 버전 재기동 순서를 별도 검증하고 호환 가능한 단계로 변경을 나눈다.
-2. main에서 `DEPLOY=true`와 `RECOVERY=compatible`을 선택한다. 이전 릴리스가 없는 최초 설치만 `bootstrap`을 사용한다. `docs-hunter-release` 그룹의 승인자가 커밋과 검증 결과를 확인하면 게시한 이미지의 다이제스트와 Compose 파일을 운영 노드에 전달한다.
+2. 승인 후 main 빌드의 `deploy/images.env`, `deploy/compose.yaml`과 같은 커밋의 `deploy/deploy.sh`, `deploy/smoke.mjs`를 운영 호스트에 해당 경로로 준비한다. 상위 디렉터리에서 `RECOVERY=compatible bash deploy/deploy.sh`를 실행한다. 이전 릴리스가 없는 최초 설치만 `RECOVERY=bootstrap`을 사용한다.
 3. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 고정 프로젝트 `docs-hunter`의 DB 볼륨을 유지한다. 마이그레이션은 한 번 호출한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
 4. 서비스 상태 확인 후 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
-5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose와 이미지 조합을 다시 시작하고 빌드를 실패 처리한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
+5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose와 이미지 조합을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
 
 ## 기존 API 키 방식에서 서버 로그인으로 전환
 
