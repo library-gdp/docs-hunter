@@ -10,7 +10,8 @@ x-service: &service
       condition: service_healthy
   environment: *env
   volumes:
-    - type: bind
+    - &config
+      type: bind
       source: ${CONFIG_FILE:-./docs-hunter.yaml}
       target: /srv/docs-hunter.yaml
       read_only: true
@@ -72,10 +73,25 @@ services:
   worker:
     <<: *service
     image: ${WORKER_IMAGE:?required}
+    user: "${CODEX_UID:?required}:${CODEX_GID:?required}"
     tmpfs: [/tmp]
+    volumes:
+      - *config
+      - type: bind
+        source: ${CODEX_BIN:?required}
+        target: /usr/local/bin/codex
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CODEX_HOME:?required}
+        target: /var/lib/codex
+        bind:
+          create_host_path: false
     environment:
       <<: *env
-      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
+      HOME: /tmp
+      CODEX_HOME: /var/lib/codex
 
 volumes:
   data:

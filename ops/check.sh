@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset DATABASE_URL OPENAI_API_KEY
+unset DATABASE_URL CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
+node ops/compose-test.mjs
 export CONFIG_PATH="$PWD/docs-hunter.yaml"
 pnpm typecheck
 password=$(openssl rand -hex 16)
