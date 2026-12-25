@@ -1,6 +1,6 @@
 # Jenkins 파이프라인 실행 흐름
 
-[Jenkinsfile](../Jenkinsfile)은 코드를 검증하고 통합 이미지를 빌드한 뒤, 그 이미지로 인수 테스트를 실행한다. **PR과 일반 브랜치 빌드는 인수 테스트까지 진행한다.** PR이 아닌 `main` 빌드는 테스트를 통과하면 이미지 게시와 산출물 보관까지 진행한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
+Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 통합 이미지를 빌드한 뒤, 같은 이미지로 인수 테스트를 통과하면 Docker Hub에 게시하고 산출물을 보관한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
 
 ## 실행 환경과 단계 간 공유
 
@@ -14,7 +14,7 @@ Jenkins Controller가 파이프라인 실행을 조율한다. 전역 `agent { la
 | 4 | Mock acceptance | `mcr.microsoft.com/playwright:v1.66.0-noble` | 같은 이미지로 실행한 인수 테스트 결과 |
 | 5 | Publish | `docker:29-cli` | 레지스트리 이미지와 Jenkins 보관 파일 |
 
-모든 단계에서 `CI=true`이고 `HOME`은 작업 공간의 `.ci-home`이다. Prepare 이후 각 컨테이너는 호스트의 `/var/run/docker.sock`을 마운트하고 `DOCKER_GID`로 소켓 접근 권한을 얻는다. Verify와 Mock acceptance는 `--network host`를 사용해 호스트의 루프백 주소에 열린 테스트 포트로 접속한다. 소켓 권한, 작업 공간 경로, 테스트 포트와 PR 격리 방법은 [Jenkins 준비](../deploy/README.md#jenkins-준비)를 따른다.
+모든 단계에서 `CI=true`이고 `HOME`은 작업 공간의 `.ci-home`이다. Prepare 이후 각 컨테이너는 호스트의 `/var/run/docker.sock`을 마운트하고 `DOCKER_GID`로 소켓 접근 권한을 얻는다. Verify와 Mock acceptance는 `--network host`를 사용해 호스트의 루프백 주소에 열린 테스트 포트로 접속한다. 소켓 권한, 작업 공간 경로, 테스트 포트와 폴더 설정은 [Jenkins 준비](../deploy/README.md#jenkins-준비)를 따른다.
 
 ## 1. Prepare — 공용 도구 준비
 
@@ -50,15 +50,9 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 
 ## 5. Publish — 이미지 게시와 산출물 보관
 
-Jenkins는 `beforeAgent true`로 컨테이너를 시작하기 전에 브랜치가 `main`이고 `CHANGE_ID`가 비어 있는지 확인한다. 조건을 만족할 때만 `docs-hunter-registry` 자격 증명을 [deploy/publish.sh](../deploy/publish.sh)에 전달한다.
+앞의 네 단계가 모두 성공하면 Publish를 실행한다. `docs-hunter` 폴더에서 **Expose these properties at build start**를 활성화해 빌드 시작 시점부터 `DOCKER_GID`, `CONTAINER_REGISTRY=docker.io`, `CONTAINER_REPOSITORY=<namespace>/docs-hunter`를 제공한다.
 
-| Jenkins 설정 | 예시 | 용도 |
-| --- | --- | --- |
-| `CONTAINER_REGISTRY` | `registry.example.org:5000` | 프로토콜을 제외한 로그인 대상 호스트와 선택적 포트 |
-| `CONTAINER_REPOSITORY` | `team/docs-hunter` | 서비스 이름 앞에 붙이는 저장소 경로 |
-| `docs-hunter-registry` | 사용자 이름과 암호 | `REGISTRY_USER`, `REGISTRY_PASSWORD`로 게시 중에만 주입 |
-
-위 설정이면 통합 이미지는 `registry.example.org:5000/team/docs-hunter-app:<커밋 SHA>-<빌드 번호>`로 게시된다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
+Publish의 `withCredentials` 블록에서만 폴더 자격 증명 `docs-hunter-registry`의 Docker Hub 사용자명과 Personal Access Token을 `REGISTRY_USER`, `REGISTRY_PASSWORD`로 [deploy/publish.sh](../deploy/publish.sh)에 전달한다. 스크립트는 로컬 이미지에 `docker.io/<namespace>/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 태그를 붙여 게시한다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
 
 통합 이미지의 푸시와 SHA-256 다이제스트 확인이 모두 성공하면 Jenkins가 다음 파일을 보관하고 지문을 기록한다.
 

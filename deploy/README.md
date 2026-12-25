@@ -6,14 +6,46 @@
 
 ## Jenkins 준비
 
-- Multibranch Declarative Pipeline에서 [Jenkinsfile](../Jenkinsfile)을 사용한다. 신뢰할 수 있는 main 작업만 게시 자격 증명에 접근하도록 Jenkins 권한을 격리한다. PR의 Jenkinsfile이 이 권한을 얻지 않도록 한다.
-- Controller에 Docker Pipeline 플러그인을 설치하고 전용 Linux Agent에 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
+### 1. 플러그인과 Agent 준비
+
+- Controller에 Pipeline, Git, Docker Pipeline, Credentials Binding, Folders와 [Folder Properties Plugin](https://plugins.jenkins.io/folder-properties/)을 설치한다. Folder Properties는 **Expose these properties at build start** 옵션을 지원하는 버전을 사용한다.
+- 전용 Linux Agent에 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
 - 전역 노드 `docker-host`에서 체크아웃한 뒤 각 단계의 Docker Agent가 `reuseNode true`로 같은 작업 공간과 Docker 데몬을 사용한다. 별도 CI 이미지 빌드는 필요 없다. 노드에서 Docker Hub와 Microsoft Container Registry에 접근할 수 있어야 한다.
 - Prepare는 `docker:29-cli`에서 Docker CLI와 Compose를 작업 공간의 `.ci-home`에 복사한다. Verify는 Node 공식 이미지에서 루트 `package.json`의 pnpm 버전을 설치하고 검증한다. Images와 Publish는 `docker:29-cli`에서 [통합 이미지](Dockerfile)를 빌드하고 게시한다.
 - Mock acceptance는 Playwright 공식 이미지에서 실행한다. Node 버전을 통일하기 위해 Verify에서 복사한 Node 실행 파일과 설치된 의존성을 사용하며, 서비스는 Images에서 빌드한 로컬 이미지로 실행한다. `apps/acceptance/package.json`의 `@playwright/test` 버전을 변경할 때 [Jenkinsfile](../Jenkinsfile)의 Playwright 이미지 태그도 맞춘다. 파이프라인 종료 시 작업 공간을 정리한다.
-- Jenkins 전역 환경 변수 `DOCKER_GID`에 Agent의 `stat -c %g /var/run/docker.sock` 결과를 지정한다. 같은 라벨의 노드는 소켓 그룹 번호를 통일한다. Compose가 작업 공간의 테스트 설정을 마운트하므로 Agent와 Docker 호스트에서 작업 공간의 절대 경로가 같아야 한다.
-- CI는 호스트 네트워크로 루프백의 PostgreSQL과 서비스에 접속한다. [테스트 포트](../apps/acceptance/README.md)를 비우고 호스트당 실행 슬롯을 하나로 제한한다. Docker 소켓은 호스트 제어 권한을 주므로 신뢰하지 않는 PR은 별도의 폐기 가능한 호스트에서 격리한다.
-- 신뢰된 main 작업에 환경 변수 `CONTAINER_REGISTRY=registry.example.org:5000`, `CONTAINER_REPOSITORY=team/docs-hunter`와 사용자/암호 자격 증명 `docs-hunter-registry`를 설정한다. 로그인 대상은 관리자가 지정하고 빌드 요청자가 변경할 수 없게 한다. 인수 테스트 성공 후 `registry.example.org:5000/team/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 형식으로 앱을 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 레지스트리에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.
+- Compose가 작업 공간의 테스트 설정을 마운트하므로 Agent와 Docker 호스트에서 작업 공간의 절대 경로가 같아야 한다. CI는 호스트 네트워크로 루프백의 PostgreSQL과 서비스에 접속한다. [테스트 포트](../apps/acceptance/README.md)를 비우고 호스트당 실행 슬롯을 하나로 제한한다.
+
+### 2. Folder 생성과 환경 변수 등록
+
+Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를 만든다. Docker 소켓과 게시 자격 증명을 사용할 수 있으므로 이 폴더에는 신뢰하는 CI 작업만 두고 폴더 설정과 작업 생성·수정 권한을 제한한다.
+
+`docs-hunter`의 **Configure → Folder Properties**에서 다음 세 값을 추가한다.
+
+| 이름 | 값 |
+| --- | --- |
+| `DOCKER_GID` | Agent에서 `stat -c %g /var/run/docker.sock`을 실행한 결과. 같은 라벨의 노드는 그룹 ID를 통일한다. |
+| `CONTAINER_REGISTRY` | `docker.io` |
+| `CONTAINER_REPOSITORY` | `<namespace>/docs-hunter` (`<namespace>`는 Docker Hub 사용자명 또는 조직명) |
+
+**Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
+
+### 3. Docker Hub 자격 증명 등록
+
+Docker Hub에 `<namespace>/docs-hunter-app` 저장소를 준비한다. 게시 권한이 있는 계정에서 **Read & Write** 권한의 Personal Access Token을 발급한다. Jenkins의 `docs-hunter` 폴더에서 **Credentials**를 열고 폴더의 자격 증명 저장소에서 **Add Credentials**를 선택해 아래 값으로 저장한다.
+
+| 항목 | 값 |
+| --- | --- |
+| Kind | Username with password |
+| ID | `docs-hunter-registry` |
+| Username | 토큰을 발급한 Docker Hub 사용자명 |
+| Password | Docker Hub Personal Access Token (Read & Write) |
+
+### 4. 일반 Pipeline 생성
+
+1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CI`로 입력한 뒤 **Pipeline**을 선택한다.
+2. **Pipeline → Definition**을 **Pipeline script from SCM**으로 지정한다. **SCM**은 **Git**, **Repository URL**은 `https://github.com/library-gdp/docs-hunter.git`으로 설정한다. 인증이 필요하면 별도의 Git 읽기 자격 증명을 선택한다.
+3. **Branches to build → Branch Specifier**에는 `*/main` 하나만 두고 **Script Path**를 `Jenkinsfile`로 지정해 저장한다. 이 작업의 SCM 설정에서 빌드 대상을 제한하며 PR이나 브랜치별 작업은 생성하지 않는다.
+4. `docs-hunter/CI`에서 **Build Now**를 실행해 [다섯 단계](../docs/jenkins-pipeline.md)를 확인한다. 앞 단계가 모두 성공하면 Publish가 `docker.io/<namespace>/docs-hunter-app:<커밋 SHA>-<빌드 번호>`를 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 게시 스크립트가 `-app`을 붙이므로 폴더 속성에는 접미사를 넣지 않는다. Docker Hub에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.
 
 ## 별도 운영 배포 절차
 
