@@ -7,6 +7,7 @@
 3. [Web과 MCP의 공통 인증](authentication.md) — 로그인, 토큰 발급·검증·철회와 만료 정책
 4. [MCP 명세](mcp.md) — 도구·리소스·프롬프트와 수용 테스트
 5. [렌더링 워커와 에이전트 SDK](rendering.md) — 의존성 방향, 설정, 세션 회수, HTML 게시
-6. [기능정의서](functional-specification.md) — MCP Client 에이전트의 문서 관리·작업별 문서 기능, 웹 동작, 상태별 처리와 수용 시나리오
+6. [Agent 모듈 API 명세](agent-api.md) — Renderer 인터페이스, 공급자별 세션 계약, 오류와 재시도
+7. [기능정의서](functional-specification.md) — MCP Client 에이전트의 문서 관리·작업별 문서 기능, 웹 동작, 상태별 처리와 수용 시나리오
 
 문서를 추가하거나 이동하면 이 목록을 갱신한다. 상태 이름을 바꿀 때는 [MCP 명세](mcp.md)의 응답, 워커 전이와 [프로토타입](../prototype/index.html)의 표시를 함께 확인한다.
