@@ -10,7 +10,14 @@ main=$(git rev-parse --verify refs/remotes/origin/main)
 [[ $(git rev-parse HEAD) == "$main" ]] || { echo 'Expected origin/main' >&2; exit 1; }
 grep -Fxq "# $main-${BUILD_NUMBER:?}" deploy/images.env
 
-tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} |
+# Send one URL line before the tar stream. Keep credentials out of argv and files.
+: "${POSTGRES_HOST:?}" "${POSTGRES_PORT:?}" "${POSTGRES_DB:?}" "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}"
+database_url=$(node deploy/database-url.mjs)
+unset POSTGRES_USER POSTGRES_PASSWORD
+{
+  printf '%s\n' "$database_url"
+  tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs}
+} |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \
     -p "$PROD_PORT" -l "$PROD_USER" -- "$PROD_HOST" '
@@ -20,6 +27,7 @@ tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} |
       cleanup() { rm -rf "$work"; }
       trap cleanup EXIT
       cd "$work"
+      IFS= read -r database_url
       tar -xf -
-      RECOVERY=compatible bash deploy/deploy.sh
+      printf "%s\n" "$database_url" | RECOVERY=compatible bash deploy/deploy.sh --database-stdin
     '

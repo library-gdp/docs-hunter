@@ -22,6 +22,9 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
+    if [[ ${CHECK_DATABASE:-} == 1 ]]; then
+      [[ ${DATABASE_URL:-} == 'postgresql://test%40user:p%40ss%3A%2F%24%23%25@postgres.example:22574/docs%20test' ]] || exit 1
+    fi
     if [[ $* == *"app node --input-type=module"* ]]; then
       if [[ ${FAIL:-} == busy ]]; then exit 1; fi
       if [[ ${FAIL:-} == race ]] && grep -q ' stop worker$' "$RELEASE_ROOT/log"; then exit 1; fi
@@ -108,6 +111,8 @@ cat > ssh <<'SSH'
 set -eu
 [[ $* == *'StrictHostKeyChecking=yes'* && $* == *'UserKnownHostsFile="known_hosts"'* ]]
 [[ $* == *'-p 2222 -l deploy -- prod.example.org '* ]]
+[[ -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
+export CHECK_DATABASE=1
 echo ssh >> "$RELEASE_ROOT/log"
 TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
 SSH
@@ -115,7 +120,15 @@ chmod +x git ssh
 mkdir host/tmp
 export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
 : > host/log
+export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
+export POSTGRES_USER='test@user' POSTGRES_PASSWORD='p@ss:/$#%'
+if POSTGRES_PASSWORD= bash deploy/production.sh 2>error; then exit 1; fi
+grep -q POSTGRES_PASSWORD error
+if POSTGRES_HOST='host/db' bash deploy/production.sh 2>error; then exit 1; fi
+grep -q POSTGRES_HOST error
 for invalid in '' 0 65536 abc; do
+  if POSTGRES_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q POSTGRES_PORT error
   if PROD_PORT="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
   grep -q PROD_PORT error
 done
@@ -124,11 +137,14 @@ grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
 if BUILD_NUMBER=2 bash deploy/production.sh; then exit 1; fi
 [[ ! -s host/log ]]
-if FAIL=smoke bash deploy/production.sh; then exit 1; fi
+if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
+grep -q 'Restoring ' output
+if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
 [[ $(readlink host/current) == "$previous" && -z $(ls -A host/tmp) ]]
 : > host/log
 bash deploy/production.sh
 [[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
+if grep -REq 'p@ss|p%40ss' host; then exit 1; fi
 [[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
 if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)

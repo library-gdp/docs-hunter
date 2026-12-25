@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# Jenkins supplies the same connection to both releases during cutover.
+database_url=
+if [[ ${1:-} == --database-stdin ]]; then
+  IFS= read -r database_url
+  [[ $database_url == postgresql://?* ]]
+fi
 root=${RELEASE_ROOT:-/srv/docs-hunter}
 cd "$root"
 exec 9>deploy.lock
@@ -34,6 +40,9 @@ grep -Eq '^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.e
 compose() {
   local release=$1
   shift
+  if [[ -n $database_url ]]; then
+    local -x DATABASE_URL="$database_url"
+  fi
   docker compose -p docs-hunter -f "$release/compose.yaml" --env-file "$root/production.env" \
     --env-file "$release/images.env" "$@"
 }

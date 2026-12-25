@@ -75,7 +75,8 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
 Codex의 모델·인증 통신용 네트워크에는 다른 서비스를 연결하지 않는다. 신뢰하는 단일 호스트에서만 사용한다.
 
-배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`)와 `DATABASE_URL`을 설정한다.
+Jenkins 배포에서는 [Folder Properties와 DB 자격 증명](deploy/README.md#5-운영-postgresql-자격-증명)으로 접속 문자열을 자동 생성한다.
+수동 배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`)와 `DATABASE_URL`을 설정한다.
 PostgreSQL에 전용 데이터베이스와 마이그레이션 권한이 있는 계정을 준비한다. 주소는 앱과 워커 컨테이너에서
 접속할 수 있어야 한다. 컨테이너의 `localhost`는 컨테이너 자신을 가리킨다. 암호의 특수 문자는 URL 인코딩한다.
 

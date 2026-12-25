@@ -19,7 +19,7 @@
 
 Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를 만든다. Docker 소켓과 게시 자격 증명을 사용할 수 있으므로 이 폴더에는 신뢰하는 CI 작업만 두고 폴더 설정과 작업 생성·수정 권한을 제한한다.
 
-`docs-hunter`의 **Configure → Folder Properties**에서 다음 다섯 값을 추가한다.
+`docs-hunter`의 **Configure → Folder Properties**에서 다음 여덟 값을 추가한다.
 
 | 이름 | 값 |
 | --- | --- |
@@ -28,6 +28,9 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | `CONTAINER_REPOSITORY` | `<namespace>/docs-hunter` (`<namespace>`는 Docker Hub 사용자명 또는 조직명) |
 | `PROD_HOST` | 같은 노드로 접속할 때 `host.docker.internal`. 사용자명과 포트를 제외한 호스트명 또는 IP |
 | `PROD_PORT` | 호스트 OS의 실제 SSH 포트 번호(1–65535). 예시 값은 `2222` |
+| `POSTGRES_HOST` | 운영 앱과 워커에서 접근 가능한 DB 호스트명 또는 IP. 예시 `postgres.example.org` |
+| `POSTGRES_PORT` | 위 주소에서 접속하는 PostgreSQL 포트. 예시 `22574` |
+| `POSTGRES_DB` | 운영 데이터베이스 이름. 예시 `hunter` |
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
 
@@ -63,7 +66,13 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 호스트명, 포트 또는 서버 키가 바뀌면 파일을 다시 생성해 Jenkins 자격 증명을 갱신한다.
 
-### 5. 일반 Pipeline 생성
+### 5. 운영 PostgreSQL 자격 증명
+
+`docs-hunter` 폴더의 Credentials에 **Username with password** 형식으로 ID `docs-hunter-prod-postgres`를 등록한다. Username에는 마이그레이션 권한이 있는 운영 DB 계정, Password에는 인코딩 전 비밀번호를 입력한다. Deploy Production에서만 `POSTGRES_USER`와 `POSTGRES_PASSWORD`로 바인딩한다.
+
+독립 DB 컨테이너가 호스트의 22574를 내부 5432로 연결한다면 앱에서 접근 가능한 호스트 주소와 22574를 사용한다. `host.docker.internal` 별칭은 CD 컨테이너에만 설정된다. 인수 테스트는 별도 DB와 임시 비밀번호를 사용한다.
+
+### 6. 일반 Pipeline 생성
 
 1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CI`로 입력한 뒤 **Pipeline**을 선택한다.
 2. **Pipeline → Definition**을 **Pipeline script from SCM**으로 지정한다. **SCM**은 **Git**, **Repository URL**은 `https://github.com/library-gdp/docs-hunter.git`으로 설정한다. 인증이 필요하면 별도의 Git 읽기 자격 증명을 선택한다.
@@ -78,7 +87,7 @@ Publish 성공 즉시 Deploy Production이 SSH로 배포한다. **Build Now도 �
 
 ### 운영 파일과 사전 준비
 
-`/srv/docs-hunter/production.env`에는 기존 PostgreSQL 접속 문자열 `DATABASE_URL`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 독립 PostgreSQL 컨테이너의 주소는 앱과 워커에서 접근 가능한 호스트명과 포트를 사용한다. 컨테이너 내부의 localhost는 해당 컨테이너 자신을 가리킨다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
+`/srv/docs-hunter/production.env`에는 [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. Jenkins 배포는 주입된 접속 정보로 `DATABASE_URL`을 구성하고 파일의 값보다 우선 적용한다. 최초 설치와 수동 배포에서는 이 파일에 같은 DB의 `DATABASE_URL`을 별도로 설정한다. Jenkins는 이 파일을 수정하지 않는다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 독립 PostgreSQL 컨테이너의 주소는 앱과 워커에서 접근 가능한 호스트명과 포트를 사용한다. 컨테이너 내부의 localhost는 해당 컨테이너 자신을 가리킨다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
 
 `/srv/docs-hunter/smoke.env`에는 `SMOKE_MCP_URL`(HTTPS MCP 주소), `SMOKE_PROJECT`(테스트 전용 프로젝트), `SMOKE_TOKEN`(해당 프로젝트 읽기·쓰기 전용 계정의 MCP 토큰)을 둔다. 두 파일 권한은 0600이다. 최초 설치 시 서버가 시작되면 [계정과 권한을 준비](../README.md)하고 MCP 로그인을 승인해 15분 안에 완성된 파일을 원자적으로 이동한다. 이후 배포 전에는 토큰 만료 여부도 확인한다.
 
