@@ -3,6 +3,9 @@
 원격에서 문서 원문과 버전을 접수하고 별도 워커가 HTML을 생성한다.
 [설계 문서](docs/AGENTS.md)와 [화면 초안](prototype/index.html)에서 전체 흐름을 볼 수 있다.
 
+실행 앱은 `apps/`에, 공통 라이브러리는 `packages/`에 둔다.
+[인증 서버](apps/auth-server)는 Web과 MCP가 함께 쓰는 [인증 라이브러리](packages/auth)로 OAuth 요청을 처리한다.
+
 ## 개발 환경과 기본 동작 확인
 
 Node.js 24.20.0, pnpm 10.34.10, PostgreSQL 17을 사용한다. 빈 개발 DB의 연결 문자열을
@@ -20,7 +23,7 @@ pnpm test
 
 1. `pnpm migrate`가 인증 → 문서 → 워커 순서로 완료되고 다시 실행해도 성공해야 한다.
 2. 타입 검사와 테스트가 통과하고 PostgreSQL 통합 테스트가 생략되지 않았는지 확인한다.
-3. `pnpm --filter @hunter/auth start`로 인증 서버를 시작한다. 다른 터미널에서
+3. `pnpm --filter @hunter/auth-server start`로 인증 서버를 시작한다. 다른 터미널에서
    `curl -fsS http://localhost:4000/.well-known/oauth-authorization-server`를 실행해
    응답의 `issuer`가 [설정 파일](docs-hunter.yaml)의 `auth.issuer`와 같은지 확인한다.
 
@@ -141,7 +144,7 @@ try {
 JS
 ```
 
-실제 공급자 연결과 강제 종료 복구는 [워커 수용 테스트](packages/worker/README.md)로 별도 검증한다.
+실제 공급자 연결과 강제 종료 복구는 [워커 수용 테스트](apps/worker/README.md)로 별도 검증한다.
 
 ## gdp-project-agent-template
 

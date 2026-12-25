@@ -87,7 +87,7 @@ export const test = base.extend<{ startWorker: () => void }>({
           execFileSync(process.env.E2E_WORKER_START, { cwd: '../..', stdio: 'inherit' })
         } else {
           worker = spawn(process.execPath, ['--import', 'tsx', 'test/mock.ts'], {
-            cwd: '../../packages/worker',
+            cwd: '../worker',
             stdio: 'inherit',
             env: { ...process.env, DATABASE_URL: database, CONFIG_PATH: resolve('fixtures.yaml') },
           })

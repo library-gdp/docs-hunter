@@ -5,7 +5,12 @@
 !packages/*/package.json
 !packages/*/src/**
 !packages/*/migrations/**
-!packages/worker/test/mock.ts
+!apps/auth-server/package.json
+!apps/auth-server/src/**
+!apps/worker/package.json
+!apps/worker/src/**
+!apps/worker/migrations/**
+!apps/worker/test/mock.ts
 !apps/codex/package.json
 !apps/codex/src/**
 !apps/mcp/package.json

@@ -1,11 +1,10 @@
 import { serve } from '@hono/node-server'
-import { database, loadConfig } from './common'
-import { issuer } from './issuer'
-import { tokens } from './tokens'
+import { loadConfig } from '@hunter/auth'
+import { database, issuer } from '@hunter/auth/issuer'
 
 const db = database()
 const cfg = loadConfig()
-const app = issuer(db, cfg, tokens(db, cfg))
+const app = issuer(db, cfg)
 
 async function expire() {
   for (const table of ['auth_flows', 'auth_codes', 'auth_logins'])

@@ -122,4 +122,3 @@ export function tokens(db: Pool, cfg: Config) {
 
   return { verify, touch, session, exchange, resources }
 }
-export type Tokens = ReturnType<typeof tokens>

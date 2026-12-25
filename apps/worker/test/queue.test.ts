@@ -30,7 +30,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       for (const file of [
         process.env.DATA_MIGRATION_PATH ??
           new URL(
-            "../../data/migrations/1798156800000_documents.sql",
+            "../../../packages/data/migrations/1798156800000_documents.sql",
             import.meta.url,
           ),
         new URL("../migrations/1798156800001_worker.sql", import.meta.url),

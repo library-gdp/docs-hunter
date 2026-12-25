@@ -5,7 +5,6 @@ import { client, publicAddress } from './clients'
 import { hash, random, provision } from './common'
 import { createAuth } from './index'
 import { issuer } from './issuer'
-import { tokens } from './tokens'
 
 const cfg = {
   issuer: 'https://auth.example',
@@ -44,7 +43,7 @@ describe.skipIf(!pg)('OAuth and BFF against PostgreSQL', () => {
   const schema = 'auth_' + random().slice(0, 12).replaceAll('-', '_').toLowerCase()
   const db = new Pool({ connectionString: pg, options: '-c search_path=' + schema })
   const auth = createAuth(cfg, db)
-  const app = issuer(db, cfg, tokens(db, cfg))
+  const app = issuer(db, cfg)
   const password = random()
   let user: string, registered: string
   beforeAll(async () => {

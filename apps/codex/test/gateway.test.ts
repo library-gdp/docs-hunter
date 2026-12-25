@@ -2,7 +2,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, it, vi } from "vitest";
 import { createRenderer, type AgentProvider, type Session } from "@hunter/renderer";
-import { createGatewayProvider } from "../../../packages/worker/src/gateway";
+import { createGatewayProvider } from "../../worker/src/gateway";
 import { gateway } from "../src/server";
 
 const attempt = { id: "first", jobId: "j", number: 1, provider: "codex" };

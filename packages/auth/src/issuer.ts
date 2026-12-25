@@ -5,9 +5,12 @@ import type { Pool } from 'pg'
 import { authenticate, type Config, hash, random } from './common'
 import { client, register } from './clients'
 import { cookie, esc, page, secureHeaders } from './browser'
-import type { Grant, Tokens } from './tokens'
+import { type Grant, tokens } from './tokens'
 
-export function issuer(db: Pool, cfg: Config, api: Tokens) {
+export { database } from './common'
+
+export function issuer(db: Pool, cfg: Config) {
+  const api = tokens(db, cfg)
   const app = new Hono()
   app.use(
     '*',
