@@ -11,8 +11,8 @@ case ${RECOVERY:?} in
   compatible)
     [[ -L current && -f "$previous/images.env" ]]
     # Recovery uses the same production.env as the candidate.
-    if ! grep -Fq '${CODEX_HOME:' "$previous/compose.yaml"; then
-      echo 'Previous Compose lacks the server Codex login mount. Manual cutover required. See deploy/README.md.' >&2
+    if ! grep -Fq '${APP_IMAGE:' "$previous/compose.yaml"; then
+      echo 'Previous Compose uses separate services. Manual cutover required. See deploy/README.md.' >&2
       exit 1
     fi
     ;;
@@ -22,11 +22,9 @@ esac
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/deploy/{images.env,compose.yaml,smoke.mjs} "$candidate/"
 # Image names in the agent environment would override the pinned release.
-unset WEB_IMAGE AUTH_IMAGE WORKER_IMAGE MCP_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
-for service in AUTH MCP WEB WORKER; do
-  grep -Eq "^${service}_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$" "$candidate/images.env"
-done
-[[ $(wc -l < "$candidate/images.env") == 5 ]]
+unset APP_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
+grep -Eq '^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
+[[ $(wc -l < "$candidate/images.env") == 2 ]]
 [[ -s production.env && ( $RECOVERY == bootstrap || -s smoke.env ) ]]
 compose() {
   local release=$1
@@ -34,9 +32,8 @@ compose() {
   docker compose -p docs-hunter -f "$release/compose.yaml" --env-file "$root/production.env" \
     --env-file "$release/images.env" "$@"
 }
-apps=(auth mcp web worker)
 activate() {
-  compose "$1" up -d --no-deps --pull never --wait --wait-timeout 120 "${apps[@]}"
+  compose "$1" up -d --no-deps --pull never --wait --wait-timeout 120 app
 }
 recover() {
   trap - EXIT
@@ -45,17 +42,17 @@ recover() {
     echo "Restoring $previous" >&2
     activate "$previous" || echo 'Recovery failed. Operator intervention required.' >&2
   else
-    compose "$candidate" stop "${apps[@]}" || true
+    compose "$candidate" stop app || true
   fi
   exit 1
 }
 
 if [[ $RECOVERY == compatible ]]; then
-  compose "$previous" pull "${apps[@]}"
+  compose "$previous" pull app
 fi
-compose "$candidate" pull db migrate "${apps[@]}"
+compose "$candidate" pull db app
 compose "$candidate" up -d --no-recreate --wait --wait-timeout 120 db
-compose "$candidate" run --rm --no-deps --pull never migrate
+compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
 trap recover EXIT
 activate "$candidate"
 if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then

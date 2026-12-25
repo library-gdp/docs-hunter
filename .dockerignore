@@ -15,3 +15,5 @@
 !apps/web/tsconfig.json
 **/*.test.ts
 **/.env*
+!deploy/start.mjs
+!deploy/gateway.mjs

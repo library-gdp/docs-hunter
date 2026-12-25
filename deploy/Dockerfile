@@ -20,27 +20,11 @@ FROM base AS runtime
 ENV NODE_ENV=production
 RUN --mount=type=cache,target=/pnpm pnpm install --prod --frozen-lockfile --store-dir /pnpm
 COPY packages packages
-USER node
-
-FROM runtime AS auth
-WORKDIR /srv/packages/auth
-CMD ["node", "--import", "tsx", "src/server.ts"]
-
-FROM runtime AS mcp
 COPY apps/mcp apps/mcp
-WORKDIR /srv/apps/mcp
-CMD ["node", "--import", "tsx", "src/server.ts"]
-
-FROM runtime AS worker
+COPY apps/web/next.config.mjs apps/web/
+COPY --from=build-web /srv/apps/web/.next apps/web/.next
 # The slim base lacks a system trust store for the native Codex client.
-USER root
 RUN mkdir -p /etc/ssl/certs && node -p "require('node:tls').rootCertificates.join('\n')" > /etc/ssl/certs/ca-certificates.crt
-USER node
-WORKDIR /srv/packages/worker
-CMD ["node", "--import", "tsx", "src/main.ts"]
-
-FROM runtime AS web
-WORKDIR /srv/apps/web
-COPY apps/web/next.config.mjs .
-COPY --from=build-web --chown=node:node /srv/apps/web/.next .next
-CMD ["node", "node_modules/next/dist/bin/next", "start"]
+COPY deploy/start.mjs deploy/gateway.mjs ./
+EXPOSE 8870
+CMD ["node", "start.mjs"]

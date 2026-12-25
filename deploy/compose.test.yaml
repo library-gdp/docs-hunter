@@ -1,8 +1,8 @@
 services:
   db:
-    ports: ["127.0.0.1::5432"]
-  worker:
-    command: ["pnpm", "start:mock"]
+    ports: !override ["127.0.0.1::5432"]
+  app:
+    command: ["node", "start.mjs", "--mock"]
     user: node
     volumes: !override
       - type: bind
@@ -12,5 +12,6 @@ services:
         bind:
           create_host_path: false
     environment:
-      HOME: !reset null
+      CODEX_UID: !reset null
+      CODEX_GID: !reset null
       CODEX_HOME: !reset null

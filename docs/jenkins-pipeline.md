@@ -1,6 +1,6 @@
 # Jenkins 파이프라인 실행 흐름
 
-[Jenkinsfile](../Jenkinsfile)은 코드를 검증하고 서비스 이미지 네 개를 빌드한 뒤, 그 이미지로 인수 테스트를 실행한다. **PR과 일반 브랜치 빌드는 인수 테스트까지 진행한다.** PR이 아닌 `main` 빌드는 테스트를 통과하면 이미지 게시와 산출물 보관까지 진행한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
+[Jenkinsfile](../Jenkinsfile)은 코드를 검증하고 통합 이미지를 빌드한 뒤, 그 이미지로 인수 테스트를 실행한다. **PR과 일반 브랜치 빌드는 인수 테스트까지 진행한다.** PR이 아닌 `main` 빌드는 테스트를 통과하면 이미지 게시와 산출물 보관까지 진행한다. 운영 배포와 스모크 테스트는 [별도 운영 절차](../deploy/README.md#별도-운영-배포-절차)에서 수행한다.
 
 ## 실행 환경과 단계 간 공유
 
@@ -10,7 +10,7 @@ Jenkins Controller가 파이프라인 실행을 조율한다. 전역 `agent { la
 | --- | --- | --- | --- |
 | 1 | Prepare | `docker:29-cli` | Docker CLI와 Compose 플러그인 |
 | 2 | Verify | `node:24.20.0-bookworm` | Node, pnpm, 설치된 의존성, 이미지 이름과 태그 |
-| 3 | Images | `docker:29-cli` | 호스트에 빌드한 web, auth, mcp, worker 이미지 |
+| 3 | Images | `docker:29-cli` | 호스트에 빌드한 통합 앱 이미지 |
 | 4 | Mock acceptance | `mcr.microsoft.com/playwright:v1.66.0-noble` | 같은 이미지로 실행한 인수 테스트 결과 |
 | 5 | Publish | `docker:29-cli` | 레지스트리 이미지와 Jenkins 보관 파일 |
 
@@ -35,16 +35,16 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 
 ## 3. Images — 서비스 이미지 빌드
 
-[deploy/compose-build.sh](../deploy/compose-build.sh)가 저장소 루트를 빌드 컨텍스트로 사용한다. [deploy/Dockerfile](../deploy/Dockerfile)의 `web`, `auth`, `mcp`, `worker`를 차례로 `--target`에 지정한다.
+[deploy/compose-build.sh](../deploy/compose-build.sh)가 저장소 루트를 빌드 컨텍스트로 사용한다. [deploy/Dockerfile](../deploy/Dockerfile)에서 웹, 인증, MCP, 워커를 하나의 이미지로 빌드한다.
 
-웹 이미지의 로컬 이름은 `docs-hunter-ci-web:<커밋 SHA>-<빌드 번호>`다. 이 단계에서는 네 이미지를 호스트 Docker 데몬에 저장한다. 이후 두 단계가 같은 태그로 이미지를 찾는다.
+통합 이미지의 로컬 이름은 `docs-hunter-ci-app:<커밋 SHA>-<빌드 번호>`다. 이 단계에서는 통합 이미지를 호스트 Docker 데몬에 저장한다. 이후 두 단계가 같은 태그로 이미지를 찾는다.
 
 ## 4. Mock acceptance — 임시 환경에서 인수 테스트
 
 [deploy/compose-test.sh](../deploy/compose-test.sh)는 `SKIP_BUILD=1`로 Images 단계의 결과를 그대로 사용한다.
 
 1. 빌드마다 임의의 Compose 프로젝트 이름과 DB 암호를 만든다. [기본 Compose 설정](../deploy/compose.yaml)에 [테스트 설정](../deploy/compose.test.yaml)을 적용하고 [테스트용 YAML](../apps/acceptance/fixtures.yaml)을 마운트한다.
-2. 별도의 PostgreSQL을 시작해 마이그레이션을 실행하고 web, auth, mcp가 준비될 때까지 기다린다.
+2. 별도의 PostgreSQL을 시작해 마이그레이션을 실행하고 통합 앱의 8870 포트에서 웹, 인증, MCP가 준비될 때까지 기다린다.
 3. [Playwright 인수 테스트](../apps/acceptance/README.md)가 문서를 접수하고 처리 대기 중인 원문을 확인한다. 이 시점에 `E2E_WORKER_START`로 같은 스크립트를 다시 호출해 모의 공급자를 쓰는 worker를 시작한다. 워커가 처리하기 전과 후의 문서 상태를 순서대로 검사할 수 있다.
 4. 스크립트 종료 시 `docker compose down -v --remove-orphans`로 테스트 컨테이너와 네트워크, 볼륨을 정리한다.
 
@@ -58,14 +58,14 @@ Jenkins는 `beforeAgent true`로 컨테이너를 시작하기 전에 브랜치�
 | `CONTAINER_REPOSITORY` | `team/docs-hunter` | 서비스 이름 앞에 붙이는 저장소 경로 |
 | `docs-hunter-registry` | 사용자 이름과 암호 | `REGISTRY_USER`, `REGISTRY_PASSWORD`로 게시 중에만 주입 |
 
-위 설정이면 웹 이미지는 `registry.example.org:5000/team/docs-hunter-web:<커밋 SHA>-<빌드 번호>`로 게시된다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
+위 설정이면 통합 이미지는 `registry.example.org:5000/team/docs-hunter-app:<커밋 SHA>-<빌드 번호>`로 게시된다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
 
-네 이미지의 푸시와 SHA-256 다이제스트 확인이 모두 성공하면 Jenkins가 다음 파일을 보관하고 지문을 기록한다.
+통합 이미지의 푸시와 SHA-256 다이제스트 확인이 모두 성공하면 Jenkins가 다음 파일을 보관하고 지문을 기록한다.
 
-- `deploy/images.env`에는 `AUTH_IMAGE`, `MCP_IMAGE`, `WEB_IMAGE`, `WORKER_IMAGE`가 각각 `저장소@sha256:다이제스트` 형식으로 기록된다. 이 값으로 게시 당시의 이미지를 지정할 수 있다.
-- [deploy/compose.yaml](../deploy/compose.yaml)은 해당 커밋에서 이 변수들을 참조하는 서비스 구성이다.
+- `deploy/images.env`에는 `APP_IMAGE`가 `저장소@sha256:다이제스트` 형식으로 기록된다. 이 값으로 게시 당시의 이미지를 지정할 수 있다.
+- [deploy/compose.yaml](../deploy/compose.yaml)은 해당 커밋에서 이 변수를 참조하는 서비스 구성이다.
 
-게시 도중 실패하면 이미 푸시한 이미지가 레지스트리에 남을 수 있다. 네 서비스가 모두 게시됐는지 확인할 때는 해당 빌드의 성공 여부와 보관된 `images.env`를 함께 확인한다.
+게시 도중 실패하면 이미 푸시한 이미지가 레지스트리에 남을 수 있다. 앱이 게시됐는지 확인할 때는 해당 빌드의 성공 여부와 보관된 `images.env`를 함께 확인한다.
 
 ## 실패와 종료 처리
 
