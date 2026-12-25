@@ -97,6 +97,35 @@ FAIL=race reject
 FAIL=smoke reject
 [[ $(grep -c 'run --rm' host/log) == 3 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
+# Exercise the actual remote command with a local SSH stand-in.
+cat > git <<'GIT'
+#!/usr/bin/env bash
+if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%-*}}"
+else echo "${IMAGE_TAG%-*}"; fi
+GIT
+cat > ssh <<'SSH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == *'StrictHostKeyChecking=yes'* && $* == *'UserKnownHostsFile="known_hosts"'* ]]
+[[ $* == *'-l deploy -- prod.example.org '* ]]
+echo ssh >> "$RELEASE_ROOT/log"
+TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
+SSH
+chmod +x git ssh
+mkdir host/tmp
+export PROD_USER=deploy PROD_HOST=prod.example.org PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
+: > host/log
+if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
+if BUILD_NUMBER=2 bash deploy/production.sh; then exit 1; fi
+[[ ! -s host/log ]]
+if FAIL=smoke bash deploy/production.sh; then exit 1; fi
+[[ $(readlink host/current) == "$previous" && -z $(ls -A host/tmp) ]]
+: > host/log
+bash deploy/production.sh
+[[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
+[[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
+if grep -wq db host/log; then exit 1; fi
+previous=$(readlink host/current)
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.
 sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"
 : > host/log

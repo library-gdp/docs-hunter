@@ -62,8 +62,8 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시한다. Folder Properties와 전역 자격 증명 설정은
 [Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
 
-[별도 운영 배포·복구 절차](deploy/README.md#별도-운영-배포-절차)에 따라 수동 배포 시
-[compose.yaml](deploy/compose.yaml)과 [설정 파일](docs-hunter.yaml)을 배포 호스트에 둔다.
+게시 직후 Jenkins가 SSH로 [운영 배포와 스모크 테스트](deploy/README.md#운영-배포-절차)를 자동 실행한다.
+최초 설치와 기존 DB 분리는 수동으로 진행한다. [설정 파일](docs-hunter.yaml)은 운영 호스트에 둔다.
 설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.

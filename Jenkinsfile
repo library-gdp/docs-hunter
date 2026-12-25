@@ -90,6 +90,16 @@ pipeline {
         archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true
       }
     }
+    stage('Deploy Production') {
+      steps {
+        withCredentials([
+          sshUserPrivateKey(credentialsId: 'docs-hunter-prod-ssh', keyFileVariable: 'PROD_KEY', usernameVariable: 'PROD_USER'),
+          file(credentialsId: 'docs-hunter-prod-known-hosts', variable: 'PROD_KNOWN_HOSTS')
+        ]) {
+          sh 'bash deploy/production.sh'
+        }
+      }
+    }
   }
   post {
     cleanup {
