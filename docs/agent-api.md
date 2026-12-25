@@ -98,6 +98,7 @@ Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`�
 
 [OpenAI Codex SDK의 TypeScript 사용법](https://github.com/openai/codex/blob/main/sdk/typescript/README.md)에 따라 내부 계약을 다음과 같이 구현한다.
 
+- SDK 실행 경로는 docs-hunter 서버의 네이티브 Codex CLI로 지정한다. 워커는 기동 시 전용 계정의 ChatGPT 로그인을 확인한다. 시도별 정리 대상에서 공유 로그인 디렉터리는 제외한다.
 - `open`은 시도 ID에 실행 자원을 연결하고 `codex.startThread()`로 새 스레드를 만든다. 재시도에도 이전 스레드를 이어 쓰지 않는다.
 - `runTurn`은 남은 시간과 호출 취소를 반영한 `AbortSignal`을 `thread.run(input, { signal })`에 전달한다. 성공한 호출의 `finalResponse`만 워커의 HTML 검증 단계로 넘긴다.
 - `cancel`은 실행 중단을 요청한다. `close`와 `cleanup`은 어댑터가 구현할 정리 계약이다. 취소 신호를 보낸 뒤에도 실행 자원이 남는지 확인한다. 워커 강제 종료 후에는 별도 회수 작업이 시도 ID로 해당 자원만 정리할 수 있어야 한다.

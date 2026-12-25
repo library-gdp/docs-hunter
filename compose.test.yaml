@@ -3,5 +3,14 @@ services:
     ports: ["127.0.0.1::5432"]
   worker:
     command: ["pnpm", "start:mock"]
+    user: node
+    volumes: !override
+      - type: bind
+        source: ${CONFIG_FILE:-./docs-hunter.yaml}
+        target: /srv/docs-hunter.yaml
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
-      OPENAI_API_KEY: !reset null
+      HOME: !reset null
+      CODEX_HOME: !reset null

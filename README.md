@@ -29,8 +29,9 @@ pnpm test
 `pnpm --filter @hunter/auth provision`을 실행한다. 출력한 사용자 ID로
 `@hunter/data`의 `provisionProject`에서 프로젝트 권한을 지정한다.
 
-Linux에서 `pnpm --filter @hunter/worker start`로 워커를 별도 실행한다.
-`OPENAI_API_KEY`는 워커 프로세스에만 주입한다. 워커 설정을 바꾸면 재시작한다.
+Linux에서 워커 계정의 PATH에 네이티브 Codex CLI를 두고 전용 `CODEX_HOME`에서
+ChatGPT로 로그인한다. `codex login status`로 확인한 뒤 같은 환경에서
+`pnpm --filter @hunter/worker start`로 워커를 별도 실행한다. 워커 설정을 바꾸면 재시작한다.
 설계에서 미정인 본문 상한과 웹 상태 조회 주기는 각각 1 MiB와 3초를 기본값으로 둔다.
 
 ## Compose 인수 테스트
@@ -47,7 +48,7 @@ script/compose-test.sh
 
 스크립트가 네 이미지를 빌드한 뒤 임시 PostgreSQL에 마이그레이션을 적용하고,
 [Playwright 인수 테스트](apps/acceptance/README.md) 중 원문 확인이 끝나면 모의 워커를 시작한다.
-종료 시 테스트 전용 컨테이너와 볼륨을 삭제한다. 운영 DB나 OpenAI 키가 필요 없다.
+종료 시 테스트 전용 컨테이너와 볼륨을 삭제한다. 운영 DB나 Codex 설치·로그인이 필요 없다.
 빌드만 하려면 `script/compose-build.sh`, 같은 이미지를 다시 시험하려면
 `SKIP_BUILD=1 script/compose-test.sh`를 실행한다. 두 명령은 공통으로
 `IMAGE_PREFIX`(기본 `docs-hunter`)와 `IMAGE_TAG`(기본 `local`)를 사용한다.
@@ -69,8 +70,29 @@ Jenkins 배포와 복구 절차는 [운영 안내](ops/README.md)를 따른다. 
 
 배포 환경에 검증한 이미지의 다이제스트 참조(`WEB_IMAGE`, `AUTH_IMAGE`, `MCP_IMAGE`,
 `WORKER_IMAGE`), URL에 사용할 수 있는 `POSTGRES_PASSWORD`(최초 1회 `openssl rand -hex 32`로
-생성 후 보관), 워커 전용 `OPENAI_API_KEY`를 설정한다. 다른 설정 파일은 `CONFIG_FILE`로
-지정한다. 컨테이너의 node 사용자가 이 파일을 읽을 수 있어야 한다.
+생성 후 보관)를 설정한다. 다른 설정 파일은 `CONFIG_FILE`로 지정한다.
+컨테이너의 node 사용자와 아래 워커 계정이 이 파일을 읽을 수 있어야 한다.
+
+docs-hunter 서버에서 일반 사용자 권한의 워커 전용 계정으로 다음 값을 준비한다.
+`CODEX_BIN`은 컨테이너와 아키텍처가 같은 Linux 네이티브 실행 파일의 절대 경로다.
+npm으로 설치했다면 JS 실행 스크립트 대신 실제 바이너리를 지정한다.
+`CODEX_HOME`은 저장소·빌드 경로 밖에 두고, 호스트 키링 없이 파일로 로그인 상태를
+저장하는 전용 디렉터리를 사용한다. 개인 설정, 플러그인, 다른 서비스의 토큰을 두지 않는다.
+
+```bash
+export CODEX_BIN=/opt/codex/bin/codex
+export CODEX_HOME=/var/lib/docs-hunter/codex
+export CODEX_UID="$(id -u)" CODEX_GID="$(id -g)"
+# 상위 디렉터리에 쓰기 권한이 있는 전용 계정으로 최초 한 번 준비
+install -d -m 700 "$CODEX_HOME"
+"$CODEX_BIN" login  # ChatGPT 로그인
+"$CODEX_BIN" login status
+```
+
+이미 로그인했다면 해당 경로와 소유 계정의 UID·GID를 사용하고 상태만 확인한다.
+배포 셸에 위 네 변수를 설정한다. Compose는 워커에만 CLI를 읽기 전용으로,
+로그인 디렉터리를 토큰 갱신이 가능하도록 읽기·쓰기로 연결한다.
+CLI 파일 교체 후에는 `docker compose up -d --no-deps --force-recreate worker`로 다시 연결한다.
 동일한 Compose 프로젝트 이름을 유지해야 기존 PostgreSQL 볼륨을 다시 사용한다.
 
 ```bash

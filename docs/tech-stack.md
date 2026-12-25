@@ -24,7 +24,7 @@
 1. **웹**은 같은 출처의 BFF를 호출한다. 프로젝트·탭·작업 실행별로 트리 펼침 상태를 구분한다. 처리 중인 버전을 열면 상태를 주기적으로 조회하고 완료·실패 또는 화면 이탈 시 중단한다. 최신 버전은 서버가 접수 순번으로 결정한다.
 2. **Next.js 서버**는 Node.js에서 화면과 BFF, 웹 API를 함께 제공한다. BFF는 브라우저 세션에 연결된 Web 토큰으로 웹 API를 호출한다. **MCP 서버**는 별도 Node.js 프로세스에서 MCP 토큰을 검증한다. 두 API는 각각 인증을 마친 뒤 공통 서비스에서 프로젝트 접근 권한과 문서·버전의 소속을 확인한다.
 3. **인증 서버**는 별도 프로세스로 실행한다. [공통 인증 설계](authentication.md)에 따라 브라우저에는 세션 쿠키를 전달하고 Web 토큰은 BFF가 보관한다. MCP 연결에는 별도 토큰을 발급한다.
-4. **워커**는 [Agent 모듈](agent-api.md)의 `Renderer`를 통해 Codex를 호출한다. 초기 배포에서는 `docs-hunter.yaml`의 `renderer.provider`를 `codex`로 지정한다. OpenAI 자격 증명은 배포 시 워커에만 주입한다.
+4. **워커**는 [Agent 모듈](agent-api.md)의 `Renderer`를 통해 Codex를 호출한다. 초기 배포에서는 `docs-hunter.yaml`의 `renderer.provider`를 `codex`로 지정한다. SDK가 실행할 서버의 Codex CLI와 ChatGPT로 로그인한 전용 `CODEX_HOME`은 [워커에만 마운트](../README.md#운영-compose)한다.
 
 ### 접수와 작업 선점
 

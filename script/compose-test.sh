@@ -12,7 +12,8 @@ export COMPOSE_FILE="$PWD/compose.yaml:$PWD/compose.test.yaml"
 export COMPOSE_DISABLE_ENV_FILE=1
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export CONFIG_FILE="$PWD/apps/acceptance/fixtures.yaml"
-export OPENAI_API_KEY=unused
+# Compose interpolates the production file before removing both binds and the user.
+export CODEX_BIN=/unused/bin CODEX_HOME=/unused/home CODEX_UID=1000 CODEX_GID=1000
 for service in web auth mcp worker; do
   export "${service^^}_IMAGE=${IMAGE_PREFIX:-docs-hunter}-$service:${IMAGE_TAG:-local}"
 done
