@@ -1,0 +1,80 @@
+import { readFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+import { Pool } from "pg";
+import { parse } from "yaml";
+import { z } from "zod";
+import { createRenderer, type AgentProvider } from "./agent";
+import { processOne, Queue, report } from "./queue";
+
+export function configure(
+  yaml: string,
+  providers: ReadonlyMap<string, AgentProvider>,
+) {
+  const { provider, timeout_seconds, max_attempts } = z
+    .object({
+      renderer: z.object({
+        provider: z.string(),
+        timeout_seconds: z.number().positive().min(0.001).max(2147483),
+        max_attempts: z.int32().positive(),
+      }),
+    })
+    .parse(parse(yaml)).renderer;
+  const adapter = providers.get(provider);
+  if (!adapter) throw new Error("Unregistered renderer");
+  return {
+    renderer: createRenderer(adapter, timeout_seconds * 1000, report),
+    provider,
+    maxAttempts: max_attempts,
+  };
+}
+
+export async function serve(
+  adapters: AgentProvider[],
+  historical: Pick<AgentProvider, "name" | "cleanup">[] = [],
+) {
+  const recovery = new Map(
+    [...historical, ...adapters].map((p) => [p.name, p]),
+  );
+  const providers = new Map(adapters.map((p) => [p.name, p]));
+  const yaml = readFileSync(
+    process.env.CONFIG_PATH ??
+      new URL("../../../docs-hunter.yaml", import.meta.url),
+    "utf8",
+  );
+  const { renderer, provider, maxAttempts } = configure(yaml, providers);
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
+  const db = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 5000,
+  });
+  db.on("error", () => console.error("DATABASE_UNAVAILABLE"));
+  const queue = new Queue(db, maxAttempts);
+  const stop = new AbortController();
+  const shutdown = () => stop.abort();
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
+  async function loop(step: () => Promise<boolean>) {
+    while (!stop.signal.aborted) {
+      try {
+        if (await step()) continue;
+      } catch {
+        // Never log database or vendor errors containing document data.
+        console.error("WORKER_STEP_FAILED");
+      }
+      await wait(500);
+    }
+  }
+  try {
+    await Promise.all([
+      loop(() => processOne(queue, provider, renderer, stop.signal)),
+      loop(async () => {
+        await queue.recover();
+        await queue.reclaim(recovery);
+        return false;
+      }),
+    ]);
+  } finally {
+    await db.end();
+  }
+}
