@@ -2,6 +2,8 @@
 
 루트에서 `bash ops/test.sh`로 레지스트리, Docker, 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
 
+`node ops/compose-test.mjs`는 Docker 데몬이나 로그인 없이 Compose CLI로 운영 워커의 마운트·권한과 모의 환경의 격리를 확인한다.
+
 ## Jenkins 준비
 
 - Multibranch Declarative Pipeline에서 [Jenkinsfile](../Jenkinsfile)을 사용한다. 신뢰할 수 있는 main 배포 작업만 운영 노드와 게시 자격 증명에 접근하도록 Jenkins 권한을 격리한다. PR의 Jenkinsfile이 이 권한을 얻지 않도록 한다.
@@ -11,7 +13,7 @@
 
 ## 운영 파일과 승인
 
-`/srv/docs-hunter/production.env`에는 URL 안전한 `POSTGRES_PASSWORD`, 워커용 `OPENAI_API_KEY`, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다.
+`/srv/docs-hunter/production.env`에는 URL 안전한 `POSTGRES_PASSWORD`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_BIN`, `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
 
 `/srv/docs-hunter/smoke.env`에는 `SMOKE_MCP_URL`(HTTPS MCP 주소), `SMOKE_PROJECT`(테스트 전용 프로젝트), `SMOKE_TOKEN`(해당 프로젝트 읽기·쓰기 전용 계정의 MCP 토큰)을 둔다. 두 파일 권한은 0600이다. 최초 설치 시 서버가 시작되면 [계정과 권한을 준비](../README.md)하고 MCP 로그인을 승인해 15분 안에 완성된 파일을 원자적으로 이동한다. 이후 배포 전에는 토큰 만료 여부도 확인한다.
 

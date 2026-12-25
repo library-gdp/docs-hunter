@@ -15,7 +15,7 @@ esac
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/{images.env,compose.yaml,ops/smoke.mjs} "$candidate/"
 # Image names in the agent environment would override the pinned release.
-unset WEB_IMAGE AUTH_IMAGE WORKER_IMAGE MCP_IMAGE
+unset WEB_IMAGE AUTH_IMAGE WORKER_IMAGE MCP_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
 for service in AUTH MCP WEB WORKER; do
   grep -Eq "^${service}_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$" "$candidate/images.env"
 done
