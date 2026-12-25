@@ -9,7 +9,7 @@ cp -r deploy "$temp/"
 cd "$temp"
 export RELEASE_ROOT=$temp/host PATH=$temp:$PATH
 mkdir "$RELEASE_ROOT"
-echo POSTGRES_PASSWORD=test > host/production.env
+echo DATABASE_URL=postgres://test/db > host/production.env
 echo SMOKE_TOKEN=test > host/smoke.env
 cat > docker <<'DOCKER'
 #!/usr/bin/env bash
@@ -22,8 +22,9 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
-    if [[ $* == *"exec -T db psql"* ]]; then
-      if [[ ${FAIL:-} == busy ]]; then echo f; else echo t; fi
+    if [[ $* == *"app node --input-type=module"* ]]; then
+      if [[ ${FAIL:-} == busy ]]; then exit 1; fi
+      if [[ ${FAIL:-} == race ]] && grep -q ' stop worker$' "$RELEASE_ROOT/log"; then exit 1; fi
     fi
     if [[ $* == *"run --rm --no-deps --pull never --user node app pnpm migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
@@ -67,6 +68,7 @@ export RECOVERY=unverified
 reject
 export RECOVERY=bootstrap
 bash deploy/deploy.sh
+if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
 reject
 export RECOVERY=compatible
@@ -76,14 +78,24 @@ reject 2>error
 grep -q 'Manual cutover required' error
 [[ ! -s host/log && $(readlink host/current) == "$previous" ]]
 cp deploy/compose.yaml "$previous/compose.yaml"
+sed -i '/DATABASE_URL/d' "$previous/compose.yaml"
+reject 2>error
+grep -q 'Manual cutover required' error
+[[ ! -s host/log ]]
+cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log
 FAIL=busy reject
-! grep -q ' stop ' host/log
+grep -q 'app node --input-type=module' host/log
+if grep -q ' stop ' host/log; then exit 1; fi
+: > host/log
+FAIL=race reject
+[[ $(grep -c 'app node --input-type=module' host/log) == 2 ]]
+[[ $(tail -1 host/log) == *"$previous/compose.yaml"*"120 app worker" ]]
 : > host/log
 FAIL=smoke reject
-[[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
+[[ $(grep -c 'run --rm' host/log) == 3 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.
 sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"

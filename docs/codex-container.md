@@ -12,7 +12,7 @@
 
 ## 구현 위치
 
-[Compose](../deploy/compose.yaml)는 PostgreSQL 17과 앱, 워커, Codex를 실행한다. [Dockerfile](../deploy/Dockerfile)은 Node.js 24.20.0 기반이며 앱에서 SDK 의존성을 제외한다. [워커](../packages/worker/src/gateway.ts)는 DB 작업과 검증을 담당한다. [게이트웨이](../apps/codex/src/server.ts)는 [Codex 어댑터](../apps/codex/src/codex.ts)와 [셸 래퍼](../apps/codex/src/codex-exec.sh)로 네이티브 CLI를 호출한다. [공통 렌더러](../packages/renderer/src/index.ts)가 기한, 오류와 전송 스키마를 정의한다.
+[Compose](../deploy/compose.yaml)는 앱, 워커, Codex를 실행한다. 앱과 워커는 `DATABASE_URL`로 기존 PostgreSQL에 연결한다. [Dockerfile](../deploy/Dockerfile)은 Node.js 24.20.0 기반이며 앱에서 SDK 의존성을 제외한다. [워커](../packages/worker/src/gateway.ts)는 DB 작업과 검증을 담당한다. [게이트웨이](../apps/codex/src/server.ts)는 [Codex 어댑터](../apps/codex/src/codex.ts)와 [셸 래퍼](../apps/codex/src/codex-exec.sh)로 네이티브 CLI를 호출한다. [공통 렌더러](../packages/renderer/src/index.ts)가 기한, 오류와 전송 스키마를 정의한다.
 
 ## 공식 기능과 버전 제약
 
@@ -68,7 +68,7 @@ flowchart LR
 | 네트워크 | `default`(DB)와 `codex-api` | `codex-api`와 `codex-egress`(OpenAI), 호스트 포트 매핑 없음 |
 | 작업 공간 | 호스트 작업 트리 미연결 | `/tmp` tmpfs에 시도별 0700 디렉터리 |
 
-- 공통 `x-service`에는 DB 접속 정보, DB 의존성, 전체 YAML이 포함된다. 새 서비스는 이를 상속하지 않는다. 별도 네트워크만으로 외부 목적지가 제한되지는 않는다. 모델·인증 통신에 필요한 송신 정책과 에이전트 도구의 네트워크 제한을 구분한다.
+- 앱과 워커는 DB 접속 정보와 설정 YAML을 공유한다. 새 서비스는 이를 상속하지 않는다. 별도 네트워크만으로 외부 목적지가 제한되지는 않는다. 모델·인증 통신에 필요한 송신 정책과 에이전트 도구의 네트워크 제한을 구분한다.
 - 초기에는 게이트웨이 한 개에서 렌더링 한 건씩 처리한다. 실행 중에도 취소 요청과 준비 상태 확인을 받을 수 있도록 별도의 HTTP 연결을 허용한다.
 - `init: true`, 재시작 정책, CPU·메모리·PID·임시 공간 상한을 적용한다. 구체적인 자원값은 실제 부하 측정 후 결정한다. 호스트 PID 공유, 특권 모드, Docker 데몬 접근은 허용하지 않는다.
 

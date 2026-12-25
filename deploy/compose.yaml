@@ -6,27 +6,10 @@ x-health: &health
   retries: 5
 
 services:
-  db:
-    image: postgres:17-alpine
-    ports: ["127.0.0.1:22574:5432"]
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: hunter
-      POSTGRES_DB: hunter
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
-    volumes:
-      - data:/var/lib/postgresql/data
-    healthcheck:
-      <<: *health
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hunter", "-d", "hunter"]
-
   app:
     image: ${APP_IMAGE:?required}
     init: true
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     ports: ["127.0.0.1:8870:8870"]
     healthcheck:
       <<: *health
@@ -41,7 +24,7 @@ services:
         bind:
           create_host_path: false
     environment: &env
-      DATABASE_URL: postgres://hunter:${POSTGRES_PASSWORD:?required}@db:5432/hunter
+      DATABASE_URL: ${DATABASE_URL:?required}
       CONFIG_PATH: /srv/docs-hunter.yaml
       HOME: /tmp
 
@@ -58,8 +41,6 @@ services:
       <<: *env
       CODEX_GATEWAY_URL: http://codex:8080
     depends_on:
-      db:
-        condition: service_healthy
       codex:
         condition: service_healthy
 
@@ -93,6 +74,3 @@ networks:
   codex-api:
     internal: true
   codex-egress: {}
-
-volumes:
-  data:

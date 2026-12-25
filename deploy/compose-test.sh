@@ -12,8 +12,8 @@ export COMPOSE_FILE="$PWD/deploy/compose.yaml:$PWD/deploy/compose.test.yaml"
 export COMPOSE_DISABLE_ENV_FILE=1
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export CONFIG_FILE="$PWD/apps/acceptance/fixtures.yaml"
-# Compose interpolates the production file before removing the Codex binds and IDs.
-export CODEX_IMAGE=unused CODEX_HOME=/unused/home CODEX_UID=1000 CODEX_GID=1000
+# Compose interpolates the production file before applying the test overrides.
+export DATABASE_URL=unused CODEX_IMAGE=unused CODEX_HOME=/unused/home CODEX_UID=1000 CODEX_GID=1000
 export APP_IMAGE=${IMAGE_PREFIX:-docs-hunter}-app:${IMAGE_TAG:-local}
 if [[ ${SKIP_BUILD:-0} != 1 ]]; then
   deploy/compose-build.sh

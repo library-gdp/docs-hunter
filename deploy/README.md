@@ -52,19 +52,28 @@ Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` �
 
 Jenkins는 이미지 게시와 산출물 보관으로 종료한다. 운영 배포와 스모크는 파이프라인에서 실행하지 않는다.
 
-운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 두 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. DB는 `127.0.0.1:22574`에 게시한다.
+운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 두 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
 ### 운영 파일과 승인
 
-`/srv/docs-hunter/production.env`에는 URL 안전한 `POSTGRES_PASSWORD`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
+`/srv/docs-hunter/production.env`에는 기존 PostgreSQL 접속 문자열 `DATABASE_URL`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
 
 `/srv/docs-hunter/smoke.env`에는 `SMOKE_MCP_URL`(HTTPS MCP 주소), `SMOKE_PROJECT`(테스트 전용 프로젝트), `SMOKE_TOKEN`(해당 프로젝트 읽기·쓰기 전용 계정의 MCP 토큰)을 둔다. 두 파일 권한은 0600이다. 최초 설치 시 서버가 시작되면 [계정과 권한을 준비](../README.md)하고 MCP 로그인을 승인해 15분 안에 완성된 파일을 원자적으로 이동한다. 이후 배포 전에는 토큰 만료 여부도 확인한다.
 
 1. 별도 격리 환경에서 [실제 공급자 검증](../docs/tech-stack.md)을 끝낸다. 운영 DB 백업을 복원한 환경에서 새 스키마에 이전 이미지가 동작하고 운영 설정과 호환되는지 확인한다. 호환되지 않으면 자동 배포를 중지한다. 쓰기 중단 시점, 백업 복원과 데이터 대조, 이전 버전 재기동 순서를 별도 검증하고 호환 가능한 단계로 변경을 나눈다.
 2. 승인 후 main 빌드의 `deploy/images.env`, `deploy/compose.yaml`과 같은 커밋의 `deploy/deploy.sh`, `deploy/smoke.mjs`를 운영 호스트에 해당 경로로 준비한다. 상위 디렉터리에서 `RECOVERY=compatible bash deploy/deploy.sh`를 실행한다. 이전 릴리스가 없는 최초 설치만 `RECOVERY=bootstrap`을 사용한다.
-3. 스모크 외 쓰기를 차단하고 대기열과 미회수 작업이 비었는지 확인한다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 고정 프로젝트 `docs-hunter`의 DB 볼륨을 유지한다. 마이그레이션은 한 번 호출한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
+3. 스모크 외 쓰기를 차단하고 대기열과 미회수 작업이 비었는지 확인한다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 앱 이미지로 `DATABASE_URL`에 마이그레이션을 한 번 실행한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
 4. 서비스 상태 확인 후 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
 5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose와 이미지 조합을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
+
+## Compose에서 관리하던 PostgreSQL 전환
+
+이전 Compose가 `DATABASE_URL`을 받지 않으면 `compatible`은 마이그레이션 전에 중단된다. 자동 복구 시 이전 앱이 다른 DB에 쓰는 일을 막기 위해 첫 전환은 수동으로 진행한다. 이후에도 일반 배포 중에는 DB 대상을 변경하지 않는다.
+
+1. 배포 잠금을 잡고 쓰기를 차단한다. 대기·렌더링 작업과 미회수 시도가 없으면 이전 Compose로 워커와 앱을 중지한다. 기존 환경 파일과 릴리스를 보관하고 DB를 백업한다.
+2. 별도 관리 중인 PostgreSQL로 데이터를 옮길 경우 백업을 복원하고 계정, 문서, 작업 기록을 대조한다. 기존 DB를 그대로 쓸 경우 앱 프로젝트와 독립적으로 관리하고 컨테이너에서 접근 가능한 주소를 확보한다. 기존 DB가 프로젝트에 남아 있는 동안 `--remove-orphans`와 `down -v`를 사용하지 않는다.
+3. `production.env`에 새 `DATABASE_URL`을 설정한다. 새 릴리스 디렉터리에서 [수동 전환 절차](#분리된-서비스에서-통합-앱으로-전환)의 3단계에 따라 마이그레이션과 기동, 스모크를 진행한다. 성공 후 `current`를 교체하고 쓰기를 재개한다.
+4. 실패하면 쓰기 차단을 유지하고 신규 서비스를 중지한다. 스키마 호환성과 전환 이후의 데이터 차이를 확인하고 이전 환경 파일과 Compose를 함께 복구한다. 기존 DB와 볼륨은 전환 검증이 끝날 때까지 보존한다.
 
 ## 통합 워커에서 전용 게이트웨이로 전환
 
@@ -86,9 +95,8 @@ Jenkins는 이미지 게시와 산출물 보관으로 종료한다. 운영 배�
    쓰기를 차단하고 진행 중인 작업이 끝나면 기존 Compose로 `stop web auth mcp worker`를 실행한다. DB를 백업하고 복원 지점을 기록한다.
    운영 환경 파일을 위 서버 로그인 설정으로 교체하고 워커 계정으로 로그인 상태를 확인한다.
 3. 새 릴리스에서 `docker compose -p docs-hunter -f compose.yaml --env-file /srv/docs-hunter/production.env --env-file images.env`를 공통 명령으로 사용한다.
-   `config --quiet`로 점검하고 [수동 배포 순서](../README.md#운영-compose)에 따라 기존 DB 볼륨을 유지하며
-   이미지 다운로드, DB 확인, 마이그레이션 1회와 앱 기동을 수행한다. 포트 변경을 적용하려면
-   `up -d --wait db`로 DB 컨테이너를 재생성한다. 두 HTTPS 도메인의 프록시 대상을 8870으로 변경한다. `timeout 480 node --env-file=/srv/docs-hunter/smoke.env smoke.mjs`와
+   `config --quiet`로 점검하고 [수동 배포 순서](../README.md#운영-compose)에 따라
+   이미지 다운로드, 기존 DB 연결 확인, 마이그레이션 1회와 앱 기동을 수행한다. 두 HTTPS 도메인의 프록시 대상을 8870으로 변경한다. `timeout 480 node --env-file=/srv/docs-hunter/smoke.env smoke.mjs`와
    서비스 다이제스트 확인이 성공한 뒤에만 `current`를 새 디렉터리로 원자적으로 교체하고 트래픽을 연다.
 4. 실패하면 트래픽 차단을 유지하고 신규 워커, Codex와 앱을 차례로 중지한다. 서버 로그인 방식의 이전 릴리스는 스키마 호환성을
    확인한 후 이전 Compose와 프록시 설정을 함께 복원한다. API 키 기반 릴리스로는 복귀하지 않는다.

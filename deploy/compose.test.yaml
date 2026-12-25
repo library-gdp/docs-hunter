@@ -1,6 +1,22 @@
 services:
   db:
-    ports: !override ["127.0.0.1::5432"]
+    image: postgres:17-alpine
+    ports: ["127.0.0.1::5432"]
+    environment:
+      POSTGRES_USER: hunter
+      POSTGRES_DB: hunter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hunter", "-d", "hunter"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+  app:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: &test-url postgres://hunter:${POSTGRES_PASSWORD:?required}@db:5432/hunter
   codex: !reset null
   worker:
     command: ["node", "--import", "tsx", "test/mock.ts"]
@@ -9,4 +25,5 @@ services:
       db:
         condition: service_healthy
     environment:
+      DATABASE_URL: *test-url
       CODEX_GATEWAY_URL: !reset null
