@@ -16,12 +16,15 @@ AgentProvider.cleanup(attemptId)
 
 애플리케이션 시작 지점에서만 공급자 레지스트리와 설정 파일을 읽고 구현체를 SDK에 주입한다. Claude Code, OpenCode, Codex 어댑터가 각각 벤더 이벤트를 공통 결과와 오류로 변환한다. turn 시작 확인이나 중간 출력은 완료가 아니다. 실제 벤더별 제어 방식과 지원 여부는 어댑터 통합 테스트로 검증한다.
 
-```toml
-# docs-hunter.toml 예시
-[renderer]
-provider = "codex" # claude-code | opencode | codex
-timeout_seconds = 120
-max_attempts = 3
+## 설정 파일
+
+docs-hunter의 표준 설정 파일은 `docs-hunter.yaml`이다. 모든 애플리케이션 설정은 YAML로 작성한다.
+
+```yaml
+renderer:
+  provider: codex  # claude-code | opencode | codex
+  timeout_seconds: 120
+  max_attempts: 3
 ```
 
 설정 교체 후 워커 재시작 시 적용한다. 미등록 공급자, 누락된 자격 증명, 양수가 아닌 제한값은 기동 오류로 처리한다. 인증 정보는 배포 환경에서 주입한다. 복구를 위해 각 시도에 실제 공급자와 시도 ID를 기록한다.

@@ -1,6 +1,6 @@
 const $ = selector => document.querySelector(selector)
 const paths = {
-  folder: 'M2 6a2 2 0 012-2h6l2 3h8a2 2 0 012 2v10H2z',
+  directory: 'M2 6a2 2 0 012-2h6l2 3h8a2 2 0 012 2v10H2z',
   panel: 'M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3',
   repo: 'M5 18V5a2 2 0 012-2h12v18H7a2 2 0 010-4h12M9 7h6',
   search: 'M17 10a7 7 0 11-14 0 7 7 0 0114 0zm-2 5 6 6',
@@ -26,9 +26,9 @@ const messages = {
 }
 // Static fixtures only. Raw text is never inserted as HTML.
 const projects = {
-  'library-gdp/docs-hunter': [
+  'docs-hunter': [
     {
-      title:'문서 업로드 워크플로 검증', folderPath:['검증 결과','종합'], runId:128, state:'ready', time:'2026-12-24T14:32',
+      title:'문서 업로드 워크플로 검증', directoryPath:['검증 결과','종합'], runId:'128', state:'ready', time:'2026-12-24T14:32',
       raw:'# 문서 업로드 워크플로 검증\n\n스테이징에서 Markdown 12건 제출. 전부 성공, 총 8.4초.\n- MCP 접수 12/12 0.3초\n- HTML 렌더링 12/12 7.6초\n- 웹 열람 12/12 0.5초\n\n## 재현 방법\n테스트 저장소에서 아래 명령 실행\n\n    npm run verify:upload -- --count 12',
       html:`<div class="summary"><b>${icon('check')}모든 검증 통과</b>문서 12건이 모두 정상적으로 처리되었습니다. 전체 소요 시간은 8.4초입니다.</div>
         <h2>검증 개요</h2><p>스테이징 환경에서 Markdown 문서 12건을 제출하고, MCP 접수부터 HTML 렌더링과 웹 열람까지 각 단계가 정상적으로 작동하는지 확인했습니다.</p>
@@ -39,23 +39,23 @@ const projects = {
         <h2>재현 방법</h2><p>테스트 저장소에서 다음 명령을 실행합니다.</p><pre>npm run verify:upload -- --count 12</pre>`
     },
     {
-      title:'MCP 도구 설계 가이드', folderPath:['개발 가이드','MCP'], ref:'docs/mcp.md · a91cdb2', state:'ready', time:'2026-12-24T13:15',
-      raw:'# MCP 도구 설계 가이드\n- list_folders: 하위 폴더 조회\n- upload_document: folderPath와 renderPrompt 지정 가능. 원문 접수 후 jobId와 url 반환\n- get_render_status: jobId로 상태 조회 (선택)',
-      html:'<h2>저장 위치와 렌더링</h2><p><code>list_folders</code>로 하위 폴더를 확인하세요. 업로드할 때 <code>folderPath</code>로 저장 위치를, <code>renderPrompt</code>로 HTML 표현 규칙을 지정할 수 있습니다.</p><h2>원문 접수</h2><p><code>upload_document</code>는 원문을 저장한 뒤 작업 ID와 문서 링크를 반환합니다.</p><pre>jobId, url</pre><h2>상태 조회</h2><p>필요할 때만 <code>get_render_status</code>에 작업 ID를 전달하세요.</p>'
+      title:'MCP 도구 설계 가이드', directoryPath:['개발 가이드','MCP'], ref:'docs/mcp.md · a91cdb2', state:'ready', time:'2026-12-24T13:15',
+      raw:'# MCP 도구 설계 가이드\n- list_workflow_runs: 실행 목록 조회\n- list_directories: 하위 디렉토리 조회\n- list_documents: 문서 목록과 제목 검색\n- upload_document: Git 경로별 일반 문서 upsert\n- upload_workflow_document: 실행별 산출물 추가\n- 두 도구 모두 directoryPath와 renderPrompt 지정 가능. 원문 접수 후 jobId와 url 반환\n- get_render_status: jobId로 상태 조회 (선택)',
+      html:'<h2>저장 위치와 렌더링</h2><p><code>list_documents</code>로 문서 목록을 조회하거나 제목을 검색합니다. <code>list_workflow_runs</code>로 실행을 찾고 <code>list_directories</code>로 하위 디렉토리를 확인하세요. 업로드할 때 <code>directoryPath</code>로 저장 위치를, <code>renderPrompt</code>로 HTML 표현 규칙을 지정할 수 있습니다.</p><h2>원문 접수</h2><p><code>upload_document</code>는 Git 경로에 일반 문서를 처음 등록하거나 새 버전을 추가합니다. <code>upload_workflow_document</code>는 실행에 별도 문서를 추가합니다. 두 도구 모두 원문을 저장한 뒤 작업 ID와 문서 링크를 반환합니다.</p><pre>jobId, url</pre><h2>상태 조회</h2><p>필요할 때만 <code>get_render_status</code>에 작업 ID를 전달하세요.</p>'
     },
-    { title:'에이전트 세션 종료 테스트', folderPath:['검증 결과'], runId:127, state:'rendering', time:'2026-12-24T13:02', raw:'## 세션 종료\n시간 초과 후 남은 세션 0개' },
-    { title:'프로젝트 식별 규칙', folderPath:['개발 가이드'], ref:'docs/project.md · f15a281', state:'ready', time:'2026-12-24T11:20',
-      raw:'# 프로젝트 식별 규칙\n정식 저장소 이름을 사용한다. worktree 경로는 제외한다.',
-      html:'<h2>저장소 기준으로 묶기</h2><p>정식 저장소 이름을 사용합니다. 프로젝트를 식별할 때 worktree 경로는 제외합니다.</p>' },
-    { title:'대용량 문서 렌더링 검증', folderPath:[], runId:126, state:'failed', time:'2026-12-23T10:45', raw:'# 부하 테스트\n동시 요청 50건, 평균 응답 310ms' },
-    { title:'웹 뷰어 접근성 점검', folderPath:[], runId:125, state:'queued', time:'2026-12-23T09:10', raw:'# 접근성\n키보드 탐색 확인 완료' },
-    { title:'접수 응답 확인', folderPath:['검증 결과','MCP'], runId:128, state:'ready', time:'2026-12-24T14:28',
+    { title:'에이전트 세션 종료 테스트', directoryPath:['검증 결과'], runId:'127', state:'rendering', time:'2026-12-24T13:02', raw:'## 세션 종료\n시간 초과 후 남은 세션 0개' },
+    { title:'프로젝트 식별 규칙', directoryPath:['개발 가이드'], ref:'docs/project.md · f15a281', state:'ready', time:'2026-12-24T11:20',
+      raw:'# 프로젝트 식별 규칙\nproject에 프로젝트 이름 docs-hunter를 보낸다. worktree 경로는 제외한다.',
+      html:'<h2>프로젝트 이름으로 묶기</h2><p><code>project</code>에 <code>docs-hunter</code>를 보냅니다. 프로젝트를 식별할 때 worktree 경로는 제외합니다.</p>' },
+    { title:'대용량 문서 렌더링 검증', directoryPath:[], runId:'126', state:'failed', time:'2026-12-23T10:45', raw:'# 부하 테스트\n동시 요청 50건, 평균 응답 310ms' },
+    { title:'웹 뷰어 접근성 점검', directoryPath:[], runId:'125', state:'queued', time:'2026-12-23T09:10', raw:'# 접근성\n키보드 탐색 확인 완료' },
+    { title:'접수 응답 확인', directoryPath:['검증 결과','MCP'], runId:'128', state:'ready', time:'2026-12-24T14:28',
       raw:'12건 모두 jobId 반환', html:'<p>12건 모두 작업 ID를 반환했습니다.</p>' },
-    { title:'배포 체크리스트', folderPath:['운영'], ref:'ops/deploy.md · a91cdb2', state:'ready', time:'2026-12-23T16:10',
+    { title:'배포 체크리스트', directoryPath:['운영'], ref:'ops/deploy.md · a91cdb2', state:'ready', time:'2026-12-23T16:10',
       raw:'- 워커 상태 확인', html:'<ul><li>워커 상태 확인</li></ul>' }
   ],
-  'library-gdp/api-gateway': [
-    { title:'요청 추적 가이드', folderPath:['운영'], ref:'docs/trace.md · 8d3f010', state:'ready', time:'2026-12-24T12:40',
+  'api-gateway': [
+    { title:'요청 추적 가이드', directoryPath:['운영'], ref:'docs/trace.md · 8d3f010', state:'ready', time:'2026-12-24T12:40',
       raw:'# 요청 추적\n응답 헤더 X-Request-ID로 로그 검색',
       html:'<h2>요청별 로그 찾기</h2><ol><li>응답 헤더에서 <code>X-Request-ID</code> 값을 복사합니다.</li><li>해당 값으로 로그를 검색합니다.</li></ol>' }
   ]
@@ -86,12 +86,12 @@ function documentButton(doc) {
 }
 
 function treeKey(doc, depth) {
-  return JSON.stringify([project.value, doc.runId, ...doc.folderPath.slice(0, depth)])
+  return JSON.stringify([project.value, doc.runId, ...doc.directoryPath.slice(0, depth)])
 }
 
 function drawTree(parent, docs, depth = 0) {
   const taskRoot = depth === -1
-  const groups = Map.groupBy(docs, doc => taskRoot ? doc.runId : doc.folderPath[depth])
+  const groups = Map.groupBy(docs, doc => taskRoot ? doc.runId : doc.directoryPath[depth])
   const names = [...groups.keys()]
   // Workflow branches inherit the latest upload order of their documents.
   if (kind(docs[0]) === 'source') names.sort()
@@ -100,25 +100,25 @@ function drawTree(parent, docs, depth = 0) {
     const children = groups.get(name)
     const nextDepth = depth + 1
     const key = treeKey(children[0], nextDepth)
-    const folder = document.createElement('details')
+    const directory = document.createElement('details')
     const label = document.createElement('summary')
     if (taskRoot) {
-      folder.className = 'run'
+      directory.className = 'run'
       label.innerHTML = `${icon('workflow')}${tasks[name]} <span>#${name}</span>`
     } else {
-      label.innerHTML = icon('folder')
+      label.innerHTML = icon('directory')
       label.append(name)
     }
-    folder.open = !!search.value.trim() || !collapsed.has(key)
+    directory.open = !!search.value.trim() || !collapsed.has(key)
     label.onclick = () => {
       if (!search.value.trim()) {
-        if (folder.open) collapsed.add(key)
+        if (directory.open) collapsed.add(key)
         else collapsed.delete(key)
       }
     }
-    folder.append(label)
-    drawTree(folder, children, nextDepth)
-    parent.append(folder)
+    directory.append(label)
+    drawTree(directory, children, nextDepth)
+    parent.append(directory)
   }
   for (const doc of groups.get(undefined) || []) parent.append(documentButton(doc))
 }
@@ -141,7 +141,7 @@ function drawList() {
   } else if (filter === 'recent') {
     list.append(...docs.map(documentButton))
   } else {
-    // Task roots sit one level above each task's relative folder path.
+    // Task roots sit one level above each task's relative directory path.
     drawTree(list, docs, filter === 'workflow' ? -1 : 0)
   }
 }
@@ -186,15 +186,15 @@ function openDocument(index, detail = true) {
   current = projects[project.value][index]
   document.body.classList.toggle('detail',detail)
   history.replaceState(null,'', '#' + project.selectedIndex + '-' + index)
-  const locationParts = [...current.folderPath]
+  const locationParts = [...current.directoryPath]
   if (current.runId != null) locationParts.unshift(`${tasks[current.runId]} #${current.runId}`)
-  $('#crumb').textContent = [project.value.split('/').pop(), ...locationParts, current.title].join(' / ')
+  $('#crumb').textContent = [project.value, ...locationParts, current.title].join(' / ')
   $('#type').innerHTML = icon(kind(current)) + kinds[kind(current)]
   $('h1').textContent = current.title
   $('#meta').innerHTML = icon('time') + current.time.replace('T',' ') + '　·　' + (current.ref || 'Run #' + current.runId)
   showRaw(false)
   if (current.runId != null) collapsed.delete(treeKey(current, 0))
-  current.folderPath.forEach((_,i) => collapsed.delete(treeKey(current, i + 1)))
+  current.directoryPath.forEach((_,i) => collapsed.delete(treeKey(current, i + 1)))
   drawList()
   $('main').scrollTop = 0
   $('article').scrollTop = 0
