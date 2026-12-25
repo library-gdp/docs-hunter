@@ -3,7 +3,7 @@ import { serve } from "./service";
 
 try {
   await serve(
-    [createCodexProvider(process.env.OPENAI_API_KEY ?? "")],
+    [createCodexProvider()],
     [{ name: "mock", async cleanup() {} }],
   );
 } catch {
