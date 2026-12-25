@@ -1,0 +1,19 @@
+{
+  "name": "@hunter/acceptance",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@hunter/auth": "workspace:*",
+    "@hunter/data": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
+    "typescript": "5.9.3"
+  }
+}
