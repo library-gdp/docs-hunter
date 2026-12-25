@@ -51,7 +51,7 @@
 
 첫 구현에서 런타임과 패키지의 호환 버전을 확인해 저장소에 고정한다. 다음은 [Jenkinsfile](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)과 [운영용 Compose 설정](https://docs.docker.com/compose/how-tos/production/)에 반영할 절차다.
 
-1. **검증** — Jenkins가 `docker-host` 노드의 [일회성 CI 컨테이너](../deploy/Dockerfile.ci)에서 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
+1. **검증** — Jenkins가 `docker-host` 노드의 [단계별 일회성 컨테이너](../Jenkinsfile)에서 작업 공간을 공유한다. Node 컨테이너에서 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
 2. **빌드와 통합 테스트** — Next.js, MCP 서버, 인증 서버, 워커의 이미지를 빌드한다. 임시 Compose 환경에서 마이그레이션을 적용하고 모의 공급자로 Playwright 수용 테스트를 실행한다.
 3. **이미지 게시** — main CI가 테스트를 통과한 이미지를 [설정한 레지스트리와 저장소](../deploy/README.md)에 게시하고 이미지 다이제스트를 기록한다. 여기서 Jenkins 파이프라인이 종료된다.
 4. **별도 운영 배포** — 승인 후 배포 호스트에서 Compose로 같은 이미지를 내려받는다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL 데이터는 영속 볼륨에 보관한다.

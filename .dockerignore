@@ -15,4 +15,3 @@
 !apps/web/tsconfig.json
 **/*.test.ts
 **/.env*
-!apps/acceptance/package.json

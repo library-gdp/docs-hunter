@@ -17,7 +17,10 @@ echo "$*" >> "$RELEASE_ROOT/log"
 case "$1" in
   login) read -r password; [[ $password == test ]] ;;
   tag) ;;
-  push) printf 'tag: digest: sha256:%064d size: 42\n' 0 ;;
+  push)
+    printf 'tag: digest: sha256:%064d size: 42\n' 0
+    if [[ ${FAIL:-} == push ]]; then exit 1; fi
+    ;;
   compose)
     if [[ $* == *"run --rm --no-deps --pull never migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
@@ -31,12 +34,17 @@ TIMEOUT
 chmod +x docker timeout
 export REGISTRY_USER=test REGISTRY_PASSWORD=test CONTAINER_REGISTRY=example.org:5000 CONTAINER_REPOSITORY=org/docs
 export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-1
-if CONTAINER_REGISTRY=https://example.org bash deploy/publish.sh; then exit 1; fi
-if CONTAINER_REPOSITORY=org/docs:latest bash deploy/publish.sh; then exit 1; fi
+if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
+if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
+if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
 [[ ! -e host/log ]]
-bash deploy/publish.sh
+if FAIL=push sh deploy/publish.sh; then exit 1; fi
+[[ ! -e deploy/images.env ]]
+: > host/log
+sh deploy/publish.sh
 grep -Fxq "login example.org:5000 -u test --password-stdin" host/log
 for service in auth mcp web worker; do
+  grep -Fxq "${service^^}_IMAGE=example.org:5000/org/docs-$service@sha256:$(printf '%064d' 0)" deploy/images.env
   grep -Fxq "push example.org:5000/org/docs-$service:$IMAGE_TAG" host/log
 done
 [[ $(grep -c '@sha256:' deploy/images.env) == 4 ]]
