@@ -14,11 +14,14 @@ export DOCKER_CONFIG=$temp
 printf '%s\n' "$REGISTRY_PASSWORD" | docker login "$CONTAINER_REGISTRY" -u "$REGISTRY_USER" --password-stdin
 unset REGISTRY_PASSWORD
 printf '# %s\n' "$IMAGE_TAG" > "$temp/images.env"
-repo="$CONTAINER_REGISTRY/$CONTAINER_REPOSITORY-app"
-docker tag "$IMAGE_PREFIX-app:$IMAGE_TAG" "$repo:$IMAGE_TAG"
-docker push "$repo:$IMAGE_TAG" > "$temp/push"
-cat "$temp/push"
-digest=$(awk '/ digest: sha256:/ {print $3}' "$temp/push")
-matches "$digest" '^sha256:[0-9a-f]{64}$' || { echo "missing digest for $repo" >&2; exit 1; }
-printf 'APP_IMAGE=%s@%s\n' "$repo" "$digest" >> "$temp/images.env"
+for image in app codex; do
+  key=$(printf '%s' "$image" | tr 'a-z' 'A-Z')
+  repo="$CONTAINER_REGISTRY/$CONTAINER_REPOSITORY-$image"
+  docker tag "$IMAGE_PREFIX-$image:$IMAGE_TAG" "$repo:$IMAGE_TAG"
+  docker push "$repo:$IMAGE_TAG" > "$temp/push"
+  cat "$temp/push"
+  digest=$(awk '/ digest: sha256:/ {print $3}' "$temp/push")
+  matches "$digest" '^sha256:[0-9a-f]{64}$' || { echo "missing digest for $repo" >&2; exit 1; }
+  printf '%s_IMAGE=%s@%s\n' "$key" "$repo" "$digest" >> "$temp/images.env"
+done
 mv "$temp/images.env" deploy/images.env

@@ -11,6 +11,6 @@
 7. [기능정의서](functional-specification.md) — MCP Client 에이전트의 문서 관리·작업별 문서 기능, 웹 동작, 상태별 처리와 수용 시나리오
 8. [초기 기술 스택 제안](tech-stack.md) — 기술 선택 근거, 실행 구조와 구현 전 검증 기준
 9. [Jenkins 파이프라인 실행 흐름](jenkins-pipeline.md) — 단계별 실행 환경, 테스트, 이미지 게시와 종료 처리
-10. [Codex 전용 컨테이너 분리 제안](codex-container.md) — 워커와 실행 환경 분리, 인증 재사용, 통신 계약과 배포 전환
+10. [Codex 전용 컨테이너 분리](codex-container.md) — 워커와 실행 환경 분리, 인증 재사용, 통신 계약과 배포 전환
 
 문서를 추가하거나 이동하면 이 목록을 갱신한다. 상태 이름을 바꿀 때는 [MCP 명세](mcp.md)의 응답, 워커 전이와 [프로토타입](../prototype/index.html)의 표시를 함께 확인한다.

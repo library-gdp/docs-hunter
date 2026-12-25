@@ -50,6 +50,7 @@ export async function serve(
   });
   db.on("error", () => console.error("DATABASE_UNAVAILABLE"));
   const queue = new Queue(db, maxAttempts);
+  const adapter = providers.get(provider)!;
   const stop = new AbortController();
   const shutdown = () => stop.abort();
   process.once("SIGTERM", shutdown);
@@ -67,7 +68,10 @@ export async function serve(
   }
   try {
     await Promise.all([
-      loop(() => processOne(queue, provider, renderer, stop.signal)),
+      loop(async () => {
+        if (adapter.ready && !(await adapter.ready())) return false;
+        return !stop.signal.aborted && processOne(queue, provider, renderer, stop.signal);
+      }),
       loop(async () => {
         await queue.recover();
         await queue.reclaim(recovery);

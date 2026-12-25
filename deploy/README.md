@@ -9,11 +9,11 @@
 - Multibranch Declarative Pipeline에서 [Jenkinsfile](../Jenkinsfile)을 사용한다. 신뢰할 수 있는 main 작업만 게시 자격 증명에 접근하도록 Jenkins 권한을 격리한다. PR의 Jenkinsfile이 이 권한을 얻지 않도록 한다.
 - Controller에 Docker Pipeline 플러그인을 설치하고 전용 Linux Agent에 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
 - 전역 노드 `docker-host`에서 체크아웃한 뒤 각 단계의 Docker Agent가 `reuseNode true`로 같은 작업 공간과 Docker 데몬을 사용한다. 별도 CI 이미지 빌드는 필요 없다. 노드에서 Docker Hub와 Microsoft Container Registry에 접근할 수 있어야 한다.
-- Prepare는 `docker:29-cli`에서 Docker CLI와 Compose를 작업 공간의 `.ci-home`에 복사한다. Verify는 Node 공식 이미지에서 루트 `package.json`의 pnpm 버전을 설치하고 검증한다. Images와 Publish는 `docker:29-cli`에서 [통합 이미지](Dockerfile)를 빌드하고 게시한다.
+- Prepare는 `docker:29-cli`에서 Docker CLI와 Compose를 작업 공간의 `.ci-home`에 복사한다. Verify는 Node 공식 이미지에서 루트 `package.json`의 pnpm 버전을 설치하고 검증한다. Images와 Publish는 `docker:29-cli`에서 [앱과 Codex 이미지](Dockerfile)를 빌드하고 게시한다.
 - Mock acceptance는 Playwright 공식 이미지에서 실행한다. Node 버전을 통일하기 위해 Verify에서 복사한 Node 실행 파일과 설치된 의존성을 사용하며, 서비스는 Images에서 빌드한 로컬 이미지로 실행한다. `apps/acceptance/package.json`의 `@playwright/test` 버전을 변경할 때 [Jenkinsfile](../Jenkinsfile)의 Playwright 이미지 태그도 맞춘다. 파이프라인 종료 시 작업 공간을 정리한다.
 - Jenkins 전역 환경 변수 `DOCKER_GID`에 Agent의 `stat -c %g /var/run/docker.sock` 결과를 지정한다. 같은 라벨의 노드는 소켓 그룹 번호를 통일한다. Compose가 작업 공간의 테스트 설정을 마운트하므로 Agent와 Docker 호스트에서 작업 공간의 절대 경로가 같아야 한다.
 - CI는 호스트 네트워크로 루프백의 PostgreSQL과 서비스에 접속한다. [테스트 포트](../apps/acceptance/README.md)를 비우고 호스트당 실행 슬롯을 하나로 제한한다. Docker 소켓은 호스트 제어 권한을 주므로 신뢰하지 않는 PR은 별도의 폐기 가능한 호스트에서 격리한다.
-- 신뢰된 main 작업에 환경 변수 `CONTAINER_REGISTRY=registry.example.org:5000`, `CONTAINER_REPOSITORY=team/docs-hunter`와 사용자/암호 자격 증명 `docs-hunter-registry`를 설정한다. 로그인 대상은 관리자가 지정하고 빌드 요청자가 변경할 수 없게 한다. 인수 테스트 성공 후 `registry.example.org:5000/team/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 형식으로 앱을 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 레지스트리에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.
+- 신뢰된 main 작업에 환경 변수 `CONTAINER_REGISTRY=registry.example.org:5000`, `CONTAINER_REPOSITORY=team/docs-hunter`와 사용자/암호 자격 증명 `docs-hunter-registry`를 설정한다. 로그인 대상은 관리자가 지정하고 빌드 요청자가 변경할 수 없게 한다. 인수 테스트 성공 후 `registry.example.org:5000/team/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 형식으로 앱과 같은 태그의 `docs-hunter-codex`를 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 레지스트리에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.
 
 ## 별도 운영 배포 절차
 
@@ -23,15 +23,22 @@ Jenkins는 이미지 게시와 산출물 보관으로 종료한다. 운영 배�
 
 ### 운영 파일과 승인
 
-`/srv/docs-hunter/production.env`에는 URL 안전한 `POSTGRES_PASSWORD`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_BIN`, `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
+`/srv/docs-hunter/production.env`에는 URL 안전한 `POSTGRES_PASSWORD`, [서버 Codex 설정](../README.md#운영-compose)의 `CODEX_HOME`, `CODEX_UID`, `CODEX_GID` 실제 값, 운영 YAML의 절대 경로 `CONFIG_FILE`을 둔다. YAML의 HTTPS 주소를 설정하고 공급자는 codex로 지정한다. 호스트 환경에서 같은 변수를 덮어쓰지 않는다. 로그인 파일은 Jenkins 작업 공간과 릴리스 보관 대상에서 제외하고 서버에서 전용 계정으로 관리한다.
 
 `/srv/docs-hunter/smoke.env`에는 `SMOKE_MCP_URL`(HTTPS MCP 주소), `SMOKE_PROJECT`(테스트 전용 프로젝트), `SMOKE_TOKEN`(해당 프로젝트 읽기·쓰기 전용 계정의 MCP 토큰)을 둔다. 두 파일 권한은 0600이다. 최초 설치 시 서버가 시작되면 [계정과 권한을 준비](../README.md)하고 MCP 로그인을 승인해 15분 안에 완성된 파일을 원자적으로 이동한다. 이후 배포 전에는 토큰 만료 여부도 확인한다.
 
 1. 별도 격리 환경에서 [실제 공급자 검증](../docs/tech-stack.md)을 끝낸다. 운영 DB 백업을 복원한 환경에서 새 스키마에 이전 이미지가 동작하고 운영 설정과 호환되는지 확인한다. 호환되지 않으면 자동 배포를 중지한다. 쓰기 중단 시점, 백업 복원과 데이터 대조, 이전 버전 재기동 순서를 별도 검증하고 호환 가능한 단계로 변경을 나눈다.
 2. 승인 후 main 빌드의 `deploy/images.env`, `deploy/compose.yaml`과 같은 커밋의 `deploy/deploy.sh`, `deploy/smoke.mjs`를 운영 호스트에 해당 경로로 준비한다. 상위 디렉터리에서 `RECOVERY=compatible bash deploy/deploy.sh`를 실행한다. 이전 릴리스가 없는 최초 설치만 `RECOVERY=bootstrap`을 사용한다.
-3. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 고정 프로젝트 `docs-hunter`의 DB 볼륨을 유지한다. 마이그레이션은 한 번 호출한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
+3. 스모크 외 쓰기를 차단하고 대기열과 미회수 작업이 비었는지 확인한다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 고정 프로젝트 `docs-hunter`의 DB 볼륨을 유지한다. 마이그레이션은 한 번 호출한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
 4. 서비스 상태 확인 후 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
 5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose와 이미지 조합을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
+
+## 통합 워커에서 전용 게이트웨이로 전환
+
+- 기존 통합 앱으로 복구할 수 있도록 이전 `CODEX_BIN`과 실행 파일, 기존 Compose와 이미지 다이제스트를 유지한다. 전용 로그인 소유권과 양쪽 CLI의 파일 인증 호환성을 사전 검증한다.
+- `compatible`은 마이그레이션 후 진행 중인 작업과 미회수 시도를 검사한다. 이전 통합 앱 또는 별도 워커를 멈추고 다시 검사한다. 경합이 생기면 이전 릴리스를 다시 실행한다.
+- Codex 준비 확인 후 앱과 워커를 기동한다. 실패 시 신규 워커를 중지하고 Codex를 명시적으로 중단한 뒤 이전 구성을 복원한다. 이전 Compose가 별도 Codex를 포함하면 준비 상태부터 확인한다. 재기동 후 임대 만료와 정리 기록을 확인한다.
+- 준비 검사 실패 시 전용 계정의 파일 로그인, 쓰기 권한 및 CLI 버전을 확인한다. 동일한 로그인 디렉터리에 두 실행 환경을 동시에 연결하지 않는다. CPU 2개, 메모리 1 GiB, PID 256개와 임시 공간 256 MiB는 초기 상한으로 운영 부하에 맞춰 조정한다.
 
 ## 분리된 서비스에서 통합 앱으로 전환
 
@@ -50,7 +57,7 @@ Jenkins는 이미지 게시와 산출물 보관으로 종료한다. 운영 배�
    이미지 다운로드, DB 확인, 마이그레이션 1회와 앱 기동을 수행한다. 포트 변경을 적용하려면
    `up -d --wait db`로 DB 컨테이너를 재생성한다. 두 HTTPS 도메인의 프록시 대상을 8870으로 변경한다. `timeout 480 node --env-file=/srv/docs-hunter/smoke.env smoke.mjs`와
    서비스 다이제스트 확인이 성공한 뒤에만 `current`를 새 디렉터리로 원자적으로 교체하고 트래픽을 연다.
-4. 실패하면 트래픽 차단을 유지하고 새 앱을 중지한다. 서버 로그인 방식의 이전 릴리스는 스키마 호환성을
+4. 실패하면 트래픽 차단을 유지하고 신규 워커, Codex와 앱을 차례로 중지한다. 서버 로그인 방식의 이전 릴리스는 스키마 호환성을
    확인한 후 이전 Compose와 프록시 설정을 함께 복원한다. API 키 기반 릴리스로는 복귀하지 않는다.
    DB 상태와 부분 반영 여부를 확인한 뒤 운영자 승인하에 필요하면 백업을 복원하고 데이터를 대조한다.
    검증한 첫 통합 앱 릴리스의 설정·로그인 또는 배포 문제를 복구하고 적용된 마이그레이션을 확인한 뒤
