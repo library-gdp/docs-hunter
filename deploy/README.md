@@ -28,8 +28,8 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | `CONTAINER_REPOSITORY` | `<namespace>/docs-hunter` (`<namespace>`는 Docker Hub 사용자명 또는 조직명) |
 | `PROD_HOST` | 같은 노드로 접속할 때 `host.docker.internal`. 사용자명과 포트를 제외한 호스트명 또는 IP |
 | `PROD_PORT` | 호스트 OS의 실제 SSH 포트 번호(1–65535). 예시 값은 `2222` |
-| `POSTGRES_HOST` | 운영 앱과 워커에서 접근 가능한 DB 호스트명 또는 IP. 예시 `postgres.example.org` |
-| `POSTGRES_PORT` | 위 주소에서 접속하는 PostgreSQL 포트. 예시 `22574` |
+| `POSTGRES_HOST` | 운영 앱과 워커에서 접근 가능한 DB 호스트명 또는 IP. 예시 `docs-hunter-postgres` |
+| `POSTGRES_PORT` | PostgreSQL 컨테이너의 내부 포트. 예시 `5432` |
 | `POSTGRES_DB` | 운영 데이터베이스 이름. 예시 `hunter` |
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
@@ -70,7 +70,9 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 `docs-hunter` 폴더의 Credentials에 **Username with password** 형식으로 ID `docs-hunter-prod-postgres`를 등록한다. Username에는 마이그레이션 권한이 있는 운영 DB 계정, Password에는 인코딩 전 비밀번호를 입력한다. Deploy Production에서만 `POSTGRES_USER`와 `POSTGRES_PASSWORD`로 바인딩한다.
 
-독립 DB 컨테이너가 호스트의 22574를 내부 5432로 연결한다면 앱에서 접근 가능한 호스트 주소와 22574를 사용한다. `host.docker.internal` 별칭은 CD 컨테이너에만 설정된다. 인수 테스트는 별도 DB와 임시 비밀번호를 사용한다.
+운영 호스트에서 `docker network inspect docs-hunter-net`으로 외부 네트워크와 독립 PostgreSQL 컨테이너의 연결을 확인한다. Compose는 이 네트워크를 생성하거나 삭제하지 않는다. 앱, 마이그레이션, 워커가 같은 네트워크에서 DB에 직접 연결하므로 `POSTGRES_HOST=docs-hunter-postgres`, `POSTGRES_PORT=5432`처럼 컨테이너 이름과 내부 포트를 지정한다. Codex는 이 네트워크에 연결하지 않는다. 인수 테스트는 프로젝트별 네트워크와 임시 DB를 사용한다.
+
+처음 전환할 때는 이전 릴리스도 같은 접속 정보로 복구할 수 있어야 한다. 이전 Compose가 `docs-hunter-net`을 사용하지 않는다면 기존 접속 주소를 유지한 채 새 Compose를 먼저 배포하고 성공 후 다음 빌드에서 컨테이너 이름으로 변경한다.
 
 ### 6. 일반 Pipeline 생성
 

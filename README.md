@@ -68,7 +68,7 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
 
-운영 Compose는 앱, 워커, Codex 세 컨테이너를 실행한다. 앱과 워커는 기존 PostgreSQL에 연결한다.
+운영 Compose는 앱, 워커, Codex 세 컨테이너를 실행한다. 앱과 워커는 기존 외부 Docker 네트워크 `docs-hunter-net`을 통해 독립 PostgreSQL 컨테이너에 연결한다.
 두 HTTPS 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
 `app`은 `auth.issuer`의 Host를 인증 서버로, 문서 도메인의 `/mcp`와
 `/.well-known/oauth-protected-resource/mcp`를 MCP로, 나머지를 웹으로 보낸다.
@@ -81,7 +81,7 @@ PostgreSQL에 전용 데이터베이스와 마이그레이션 권한이 있는 �
 접속할 수 있어야 한다. 컨테이너의 `localhost`는 컨테이너 자신을 가리킨다. 암호의 특수 문자는 URL 인코딩한다.
 
 ```dotenv
-DATABASE_URL=postgresql://hunter:password@postgres.example.org:5432/hunter
+DATABASE_URL=postgresql://hunter:password@docs-hunter-postgres:5432/hunter
 ```
 
 다른 설정 파일은 `CONFIG_FILE`로 지정한다.

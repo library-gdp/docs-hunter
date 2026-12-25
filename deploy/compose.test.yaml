@@ -29,3 +29,7 @@ services:
     environment:
       DATABASE_URL: *test-url
       CODEX_GATEWAY_URL: !reset null
+
+# Keep acceptance services on their own project network.
+networks: !override
+  default: {}

@@ -70,7 +70,9 @@ services:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1))"]
 
 networks:
-  default: {}
+  default:
+    name: docs-hunter-net
+    external: true
   codex-api:
     internal: true
   codex-egress: {}
