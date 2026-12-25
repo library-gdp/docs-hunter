@@ -18,22 +18,22 @@
 | --- | --- | --- | --- |
 | `upload_document` | 쓰기 | 공통 업로드 인자, `source` | 일반 문서 upsert 후 버전 접수 정보 |
 | `upload_workflow_document` | 쓰기 | 공통 업로드 인자, `runId`, `taskName` | 실행에 별도 문서를 추가하고 접수 정보 반환 |
-| `list_workflow_runs` | 읽기 | `repository` | 작업별 문서의 실행 루트 목록 `runs` |
-| `list_directories` | 읽기 | `repository`, `directoryPath`, `runId?` | 요청 경로와 직계 하위 디렉토리명 배열 `directories`. 작업 트리라면 `runId` 포함 |
-| `list_documents` | 읽기 | `repository`, `view`, `query?`, `runId?`, `directoryPath?` | 문서별 최신 접수 목록 `documents`와 결과 수 `count` |
+| `list_workflow_runs` | 읽기 | `project` | 작업별 문서의 실행 루트 목록 `runs` |
+| `list_directories` | 읽기 | `project`, `directoryPath`, `runId?` | 요청 경로와 직계 하위 디렉토리명 배열 `directories`. 작업 트리라면 `runId` 포함 |
+| `list_documents` | 읽기 | `project`, `view`, `query?`, `runId?`, `directoryPath?` | 문서별 최신 접수 목록 `documents`와 결과 수 `count` |
 | `get_render_status` (선택 제공) | 읽기 | `jobId` | 접수 정보에 현재 상태 반영. 실패 시 공개 가능한 `errorCode` 추가 |
 
-#### 저장소 식별
+#### 프로젝트 식별
 
-클라이언트가 대상 저장소의 정식 원격 주소에서 호스트와 네임스페이스 전체, 저장소 이름을 추출해 보낸다. 예를 들어 B의 `git@github.com:org/A.git`과 C의 `https://github.com/org/A.git`은 모두 `github.com/org/A`를 제출한다. 호스트만 소문자로 만들고 끝의 슬래시와 .git 접미사를 제거한다. 경로 대소문자는 보존하고 비표준 포트는 포함한다.
+`project`에는 프로젝트 이름만 보낸다. 예를 들어 `docs-hunter://projects`에서 `{"projectId":"p1","project":"docs-hunter"}`를 선택했다면 업로드와 목록 조회에 `"project": "docs-hunter"`를 사용한다. 버전 링크와 리소스 URI에는 계속 `projectId`를 사용한다.
 
-서버는 정규 형식을 재검사한다. 사용자 정보, 쿼리, 로컬 경로, 빈 경로 조각, 상대 경로 조각은 거절한다. 저장소를 특정할 수 없으면 `INVALID_REPOSITORY`를 반환한다.
+서버는 검증된 인증 영역 안에서 프로젝트 이름의 대소문자를 구분해 조회하고 권한을 확인한다. 빈 이름, 공백뿐인 값, 경로 구분자(`/`, `\`)가 포함된 값은 `INVALID_PROJECT`로 거절한다.
 
 #### 공통 업로드 인자
 
 일반 문서는 Git 경로를 기준으로 갱신하고 작업별 문서는 실행에 계속 추가한다. 필수 출처와 저장 동작이 달라 두 도구의 `inputSchema`를 분리한다. 각 도구는 공통 인자와 자기 유형의 인자만 허용한다. `kind`는 서버가 도구명으로 결정하는 응답 필드다.
 
-- 필수 문자열은 `requestId`, `repository`, `title`, `format`, `content`다. 형식은 `markdown` 또는 `text`이며 빈 본문은 거절한다.
+- 필수 문자열은 `requestId`, `project`, `title`, `format`, `content`다. 형식은 `markdown` 또는 `text`이며 빈 본문은 거절한다.
 - 선택 인자 `directoryPath`는 루트 기준 디렉토리명 배열이다. 빈 배열은 루트를 지정한다. 조회와 제출 모두 빈 이름, 공백뿐인 이름, `.`, `..`, 슬래시와 역슬래시를 거절한다. 접수 시 없는 디렉토리는 자동으로 구성한다.
 - 선택 문자열 `renderPrompt`로 HTML 표현 규칙을 요청할 수 있다. 공백뿐이거나 UTF-8 기준 4 KiB를 넘으면 거절한다. 생략하면 기본 지시문만 사용한다.
 
@@ -48,7 +48,7 @@ MCP 서버는 인증된 호출자의 프로젝트 쓰기 권한, 필수 필드, 
 ```json
 {
   "requestId": "run-42-api",
-  "repository": "github.com/library-gdp/docs-hunter",
+  "project": "docs-hunter",
   "title": "문서 업로드 API",
   "format": "markdown",
   "content": "# 문서 업로드 API\n접수 후 작업 ID를 반환한다.",
@@ -65,7 +65,7 @@ MCP 서버는 인증된 호출자의 프로젝트 쓰기 권한, 필수 필드, 
 ```json
 {
   "requestId": "run-128-receipt",
-  "repository": "github.com/library-gdp/docs-hunter",
+  "project": "docs-hunter",
   "title": "접수 응답 확인",
   "format": "text",
   "content": "12건 모두 jobId 반환",
@@ -126,7 +126,7 @@ MCP 서버는 인증된 호출자의 프로젝트 쓰기 권한, 필수 필드, 
 
 | 구분 | URI | MIME 유형과 내용 |
 | --- | --- | --- |
-| 고정 | `docs-hunter://projects` | `application/json` · 읽을 수 있는 프로젝트의 `projectId`와 `repository` 목록 |
+| 고정 | `docs-hunter://projects` | `application/json` · 읽을 수 있는 프로젝트의 `projectId`와 `project` 목록 |
 | 템플릿 | `docs-hunter://projects/{projectId}/documents/{documentId}/versions/{versionId}/raw` | `text/markdown` 또는 `text/plain` · 접수한 원문 그대로 |
 | 템플릿 | `docs-hunter://projects/{projectId}/documents/{documentId}/versions/{versionId}/html` | `text/html` · 검증을 마친 HTML 조각 |
 
@@ -138,8 +138,8 @@ MCP 서버는 인증된 호출자의 프로젝트 쓰기 권한, 필수 필드, 
 
 | 이름 | 인자 | 반환하는 지시 내용 |
 | --- | --- | --- |
-| `prepare_source_upload` | `repository`, `path`, `revision` | 지정 리비전의 파일 원문과 제목을 확인하고 `upload_document` 인자를 구성한다. |
-| `prepare_workflow_upload` | `repository`, `runId`, `taskName` | 실행 결과의 수치와 실패 내역을 보존하고 문서별로 다른 요청 ID를 부여해 `upload_workflow_document` 인자를 구성한다. |
+| `prepare_source_upload` | `project`, `path`, `revision` | 지정 리비전의 파일 원문과 제목을 확인하고 `upload_document` 인자를 구성한다. |
+| `prepare_workflow_upload` | `project`, `runId`, `taskName` | 실행 결과의 수치와 실패 내역을 보존하고 문서별로 다른 요청 ID를 부여해 `upload_workflow_document` 인자를 구성한다. |
 
 프롬프트 조회 자체는 파일을 읽거나 문서를 접수하지 않는다. 실제 저장에는 해당 업로드 도구 호출과 쓰기 권한이 필요하다. 업로드 인자 `renderPrompt`는 [원격 워커](rendering.md)에 HTML 표현 방식을 요청하는 별도 문자열이다.
 
@@ -154,3 +154,4 @@ MCP 서버는 인증된 호출자의 프로젝트 쓰기 권한, 필수 필드, 
 | 일반 문서에 `runId` 추가, 작업별 문서에 `source` 추가 또는 `taskName` 누락 | 모두 저장 전에 거절한다. |
 | 초안 데이터로 실행과 디렉토리 탐색 | #128이 첫 실행이고 ‘검증 결과’ 아래 ‘종합’이 ‘MCP’보다 앞선다. #126의 `directoryPath: []`에는 실패한 직속 문서가 있다. |
 | 초안의 docs-hunter에서 `view: "recent"`, `query: "  mcp "` 조회 | ‘MCP 도구 설계 가이드’ 한 건이 나온다. 검색어를 지우면 두 유형에서 8건이 나오고 첫 행은 #128의 종합 결과다. |
+| 두 업로드 도구와 목록 조회에 `project: "docs-hunter"` 사용 | 같은 인증 영역에서 동일 프로젝트를 가리킨다. 소유자 경로를 포함한 `project: "org/docs-hunter"`는 `INVALID_PROJECT`로 거절한다. |

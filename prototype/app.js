@@ -26,7 +26,7 @@ const messages = {
 }
 // Static fixtures only. Raw text is never inserted as HTML.
 const projects = {
-  'library-gdp/docs-hunter': [
+  'docs-hunter': [
     {
       title:'문서 업로드 워크플로 검증', directoryPath:['검증 결과','종합'], runId:'128', state:'ready', time:'2026-12-24T14:32',
       raw:'# 문서 업로드 워크플로 검증\n\n스테이징에서 Markdown 12건 제출. 전부 성공, 총 8.4초.\n- MCP 접수 12/12 0.3초\n- HTML 렌더링 12/12 7.6초\n- 웹 열람 12/12 0.5초\n\n## 재현 방법\n테스트 저장소에서 아래 명령 실행\n\n    npm run verify:upload -- --count 12',
@@ -45,8 +45,8 @@ const projects = {
     },
     { title:'에이전트 세션 종료 테스트', directoryPath:['검증 결과'], runId:'127', state:'rendering', time:'2026-12-24T13:02', raw:'## 세션 종료\n시간 초과 후 남은 세션 0개' },
     { title:'프로젝트 식별 규칙', directoryPath:['개발 가이드'], ref:'docs/project.md · f15a281', state:'ready', time:'2026-12-24T11:20',
-      raw:'# 프로젝트 식별 규칙\n정식 저장소 이름을 사용한다. worktree 경로는 제외한다.',
-      html:'<h2>저장소 기준으로 묶기</h2><p>정식 저장소 이름을 사용합니다. 프로젝트를 식별할 때 worktree 경로는 제외합니다.</p>' },
+      raw:'# 프로젝트 식별 규칙\nproject에 프로젝트 이름 docs-hunter를 보낸다. worktree 경로는 제외한다.',
+      html:'<h2>프로젝트 이름으로 묶기</h2><p><code>project</code>에 <code>docs-hunter</code>를 보냅니다. 프로젝트를 식별할 때 worktree 경로는 제외합니다.</p>' },
     { title:'대용량 문서 렌더링 검증', directoryPath:[], runId:'126', state:'failed', time:'2026-12-23T10:45', raw:'# 부하 테스트\n동시 요청 50건, 평균 응답 310ms' },
     { title:'웹 뷰어 접근성 점검', directoryPath:[], runId:'125', state:'queued', time:'2026-12-23T09:10', raw:'# 접근성\n키보드 탐색 확인 완료' },
     { title:'접수 응답 확인', directoryPath:['검증 결과','MCP'], runId:'128', state:'ready', time:'2026-12-24T14:28',
@@ -54,7 +54,7 @@ const projects = {
     { title:'배포 체크리스트', directoryPath:['운영'], ref:'ops/deploy.md · a91cdb2', state:'ready', time:'2026-12-23T16:10',
       raw:'- 워커 상태 확인', html:'<ul><li>워커 상태 확인</li></ul>' }
   ],
-  'library-gdp/api-gateway': [
+  'api-gateway': [
     { title:'요청 추적 가이드', directoryPath:['운영'], ref:'docs/trace.md · 8d3f010', state:'ready', time:'2026-12-24T12:40',
       raw:'# 요청 추적\n응답 헤더 X-Request-ID로 로그 검색',
       html:'<h2>요청별 로그 찾기</h2><ol><li>응답 헤더에서 <code>X-Request-ID</code> 값을 복사합니다.</li><li>해당 값으로 로그를 검색합니다.</li></ol>' }
@@ -188,7 +188,7 @@ function openDocument(index, detail = true) {
   history.replaceState(null,'', '#' + project.selectedIndex + '-' + index)
   const locationParts = [...current.directoryPath]
   if (current.runId != null) locationParts.unshift(`${tasks[current.runId]} #${current.runId}`)
-  $('#crumb').textContent = [project.value.split('/').pop(), ...locationParts, current.title].join(' / ')
+  $('#crumb').textContent = [project.value, ...locationParts, current.title].join(' / ')
   $('#type').innerHTML = icon(kind(current)) + kinds[kind(current)]
   $('h1').textContent = current.title
   $('#meta').innerHTML = icon('time') + current.time.replace('T',' ') + '　·　' + (current.ref || 'Run #' + current.runId)
