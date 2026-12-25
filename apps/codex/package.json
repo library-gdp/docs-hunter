@@ -1,0 +1,21 @@
+{
+  "name": "@hunter/codex",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "start": "tsx src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7",
+    "@hunter/renderer": "workspace:*",
+    "@openai/codex-sdk": "0.180.0",
+    "tsx": "4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

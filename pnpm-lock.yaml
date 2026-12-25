@@ -35,6 +35,31 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  apps/codex:
+    dependencies:
+      '@hunter/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
+      '@openai/codex-sdk':
+        specifier: 0.180.0
+        version: 0.180.0
+      tsx:
+        specifier: 4.23.16
+        version: 4.23.16
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
   apps/mcp:
     dependencies:
       '@hono/node-server':
@@ -195,11 +220,24 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/renderer:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/worker:
     dependencies:
-      '@openai/codex-sdk':
-        specifier: 0.180.0
-        version: 0.180.0
+      '@hunter/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       node-pg-migrate:
         specifier: 9.0.1
         version: 9.0.1(@types/pg@8.23.1)(pg@8.23.1)

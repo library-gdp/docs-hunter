@@ -1,13 +1,14 @@
 import { Codex, type CodexOptions } from "@openai/codex-sdk";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
 import { accessSync, constants, mkdirSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join, basename, isAbsolute } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { instructions, type AgentProvider } from "./agent";
+import { instructions, type AgentProvider } from "@hunter/renderer";
 
 function homeFor(id: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Invalid attempt ID");
@@ -77,7 +78,7 @@ export async function cleanupCodex(id: string) {
 
 // Resolve once, outside the SDK. Never use a package-manager shim or fall
 // back to the SDK's bundled CLI when the server installation is missing.
-export function serverCodex() {
+export async function serverCodex() {
   const codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex");
   if (!isAbsolute(codexHome)) throw new Error("Absolute CODEX_HOME required");
   const binary = (process.env.PATH ?? "")
@@ -94,23 +95,23 @@ export function serverCodex() {
     });
   if (!binary) throw new Error("Server Codex required");
   // The CLI reports its login method on stderr. Never log either stream.
-  const status = spawnSync(binary, ["login", "status"], {
-    env: { HOME: homedir(), CODEX_HOME: codexHome, PATH: "/usr/bin:/bin" },
-    timeout: 5000,
-    killSignal: "SIGKILL",
-    encoding: "utf8",
-  });
-  if (
-    status.status !== 0 ||
-    !/^Logged in using ChatGPT\r?$/m.test(status.stderr + "\n" + status.stdout)
-  )
+  try {
+    const status = await promisify(execFile)(binary, ["login", "status"], {
+      env: { HOME: homedir(), CODEX_HOME: codexHome, PATH: "/usr/bin:/bin" },
+      timeout: 4500,
+      killSignal: "SIGKILL",
+    });
+    if (!/^Logged in using ChatGPT\r?$/m.test(status.stderr + "\n" + status.stdout))
+      throw Error();
+  } catch {
     throw new Error("Codex ChatGPT login required");
+  }
   return { binary, codexHome };
 }
 
 type Client = Pick<Codex, "startThread">;
 export function createCodexProvider(
-  runtime = serverCodex(),
+  runtime: { binary: string; codexHome: string },
   createClient: (options: CodexOptions) => Client = (options) =>
     new Codex(options),
 ): AgentProvider {
@@ -161,11 +162,14 @@ export function createCodexProvider(
       const stop = new AbortController();
       return {
         async runTurn(_instructions, renderPrompt, rawDocument, { signal }) {
+          const cancel = () => stop.abort();
+          signal.addEventListener("abort", cancel, { once: true });
           try {
+            signal.throwIfAborted();
             const turn = await thread.run(
               JSON.stringify({ renderPrompt, rawDocument }),
               {
-                signal: AbortSignal.any([signal, stop.signal]),
+                signal: stop.signal,
               },
             );
             // The SDK can finish reading stdout before turn.completed.
@@ -182,6 +186,8 @@ export function createCodexProvider(
             return {
               code: permanent ? "PROVIDER_REJECTED" : "PROVIDER_UNAVAILABLE",
             };
+          } finally {
+            signal.removeEventListener("abort", cancel);
           }
         },
         async cancel() {

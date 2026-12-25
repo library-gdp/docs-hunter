@@ -1,3 +1,4 @@
+import type { Thread } from "@openai/codex-sdk";
 import { fork } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +10,8 @@ import { once } from "node:events";
 import { zstdDecompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loopback } from "./loopback";
-import { createCodexProvider, createRenderer, serverCodex } from "../src/index";
+import { createCodexProvider, serverCodex } from "../src/codex";
+import { createRenderer } from "@hunter/renderer";
 
 let codexHome: string;
 beforeEach(async () => {
@@ -217,7 +219,7 @@ it.runIf(process.platform === "linux")(
     vi.stubEnv("OPENAI_API_KEY", "ignored");
     vi.stubEnv("CODEX_API_KEY", "ignored");
     vi.stubEnv("DATABASE_URL", "ignored");
-    expect(() => createCodexProvider()).toThrow("Server Codex required");
+    await expect(serverCodex()).rejects.toThrow("Server Codex required");
 
     const binary = join(codexHome, "codex");
     const stub = (status: string, exit = 0) =>
@@ -233,16 +235,16 @@ exit ${exit}
         { mode: 0o700 },
       );
     await stub("Not logged in", 1);
-    expect(() => createCodexProvider()).toThrow("Codex ChatGPT login required");
+    await expect(serverCodex()).rejects.toThrow("Codex ChatGPT login required");
     await stub("Logged in using API key: private");
-    expect(() => createCodexProvider()).toThrow("Codex ChatGPT login required");
+    await expect(serverCodex()).rejects.toThrow("Codex ChatGPT login required");
     await stub("Logged in using ChatGPT");
-    expect(serverCodex()).toEqual({
+    expect(await serverCodex()).toEqual({
       binary,
       codexHome: join(codexHome, ".codex"),
     });
     vi.stubEnv("CODEX_HOME", codexHome);
-    const provider = createCodexProvider(serverCodex(), (options) => {
+    const provider = createCodexProvider(await serverCodex(), (options) => {
       expect(options.apiKey).toBeUndefined();
       expect(options.config?.forced_login_method).toBe("chatgpt");
       expect(options.env).toEqual({
@@ -263,3 +265,53 @@ exit ${exit}
     }
   },
 );
+
+const attempt = {
+  id: crypto.randomUUID(),
+  number: 1,
+  jobId: "job",
+  provider: "codex",
+};
+const version = {
+  format: "text",
+  content: "secret",
+  renderPrompt: "table",
+} as const;
+
+it("isolates Codex, never accepts a partial response and starts a new thread on retry", async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce({ usage: null, finalResponse: "<p>partial</p>" })
+    .mockResolvedValueOnce({ usage: {}, finalResponse: "<p>final</p>" });
+  const startThread = vi.fn(() => ({ run }) as unknown as Thread);
+  const provider = createCodexProvider({binary: "/unused/codex", codexHome: "/unused"}, () => ({ startThread }));
+  const renderer = createRenderer(provider, 5000);
+  expect(await renderer.render(attempt, version)).toEqual({
+    stage: "runTurn",
+    code: "PROVIDER_UNAVAILABLE",
+  });
+  expect(
+    await renderer.render(
+      { ...attempt, id: crypto.randomUUID(), number: 2 },
+      version,
+    ),
+  ).toEqual({ html: "<p>final</p>" });
+  expect(startThread).toHaveBeenCalledTimes(2);
+  expect(startThread).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sandboxMode: "read-only",
+      approvalPolicy: "never",
+      networkAccessEnabled: false,
+      webSearchMode: "disabled",
+    }),
+  );
+  expect(run).toHaveBeenCalledTimes(2);
+  for (const [input, options] of run.mock.calls) {
+    expect(JSON.parse(input)).toEqual({
+      renderPrompt: "table",
+      rawDocument: { format: "text", content: "secret" },
+    });
+    expect(options.signal.aborted).toBe(true);
+  }
+  await provider.cleanup(attempt.id);
+});
