@@ -1,0 +1,145 @@
+import { Codex, type CodexOptions } from "@openai/codex-sdk";
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, basename } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { instructions, type AgentProvider } from "./agent";
+
+function homeFor(id: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Invalid attempt ID");
+  // Codex can include the working directory in model context. Keep the ID private.
+  return join(
+    tmpdir(),
+    "hunter-codex-" + createHash("sha256").update(id).digest("hex"),
+  );
+}
+
+// SDK 0.180 starts one native "codex exec" with --cd set to the
+// attempt directory. On Linux this marker survives loss of the Node parent.
+// Match the complete argument, not a stored PID which may have been reused.
+async function remaining(home: string) {
+  const matches: number[] = [];
+  for (const entry of await readdir("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const [binary, command, ...args] = (
+        await readFile("/proc/" + entry + "/cmdline", "utf8")
+      ).split("\0");
+      if (
+        basename(binary) === "codex" &&
+        command === "exec" &&
+        args.includes("--cd") &&
+        args[args.indexOf("--cd") + 1] === home
+      ) {
+        matches.push(Number(entry));
+      }
+    } catch (error) {
+      if (
+        !["ENOENT", "ESRCH", "EACCES"].includes(
+          (error as NodeJS.ErrnoException).code ?? "",
+        )
+      )
+        throw error;
+    }
+  }
+  return matches;
+}
+
+export async function cleanupCodex(id: string) {
+  const home = homeFor(id);
+  for (const pid of await remaining(home)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  }
+  for (let n = 0; n < 10; n++) {
+    if (!(await remaining(home)).length) {
+      await rm(home, { recursive: true, force: true });
+      return;
+    }
+    await wait(100);
+  }
+  return "CLEANUP_TIMEOUT" as const;
+}
+
+type Client = Pick<Codex, "startThread">;
+export function createCodexProvider(
+  apiKey: string,
+  createClient: (options: CodexOptions) => Client = (options) =>
+    new Codex(options),
+): AgentProvider {
+  if (!apiKey.trim()) throw new Error("OPENAI_API_KEY required");
+  if (process.platform !== "linux")
+    throw new Error("Codex cleanup requires Linux procfs");
+  return {
+    name: "codex",
+    cleanup: cleanupCodex,
+    async open(id, deadline) {
+      if (deadline.signal.aborted) return { code: "CANCELLED" };
+      const home = homeFor(id);
+      mkdirSync(home, { mode: 0o700 });
+      const client = createClient({
+        apiKey,
+        env: { HOME: home, CODEX_HOME: home, PATH: "/usr/bin:/bin" },
+        config: {
+          developer_instructions: instructions,
+          features: {
+            shell_tool: false,
+            unified_exec: false,
+            view_image: false,
+            image_generation: false,
+            multi_agent: false,
+            plugins: false,
+            shell_snapshot: false,
+          },
+        },
+      });
+      const thread = client.startThread({
+        workingDirectory: home,
+        skipGitRepoCheck: true,
+        approvalPolicy: "never",
+        sandboxMode: "read-only",
+        networkAccessEnabled: false,
+        webSearchMode: "disabled",
+      });
+      const stop = new AbortController();
+      return {
+        async runTurn(_instructions, renderPrompt, rawDocument, { signal }) {
+          try {
+            const turn = await thread.run(
+              JSON.stringify({ renderPrompt, rawDocument }),
+              {
+                signal: AbortSignal.any([signal, stop.signal]),
+              },
+            );
+            // The SDK can finish reading stdout before turn.completed.
+            if (!turn.usage) return { code: "PROVIDER_UNAVAILABLE" };
+            return { html: turn.finalResponse };
+          } catch (error) {
+            if (signal.aborted || stop.signal.aborted)
+              return { code: "CANCELLED" };
+            const permanent =
+              error instanceof Error &&
+              /\b(400|401|403|404|413|422)\b|invalid_api_key|context_length_exceeded|invalid_request_error|permission_denied/i.test(
+                error.message,
+              );
+            return {
+              code: permanent ? "PROVIDER_REJECTED" : "PROVIDER_UNAVAILABLE",
+            };
+          }
+        },
+        async cancel() {
+          stop.abort();
+        },
+        async close() {
+          stop.abort();
+          return cleanupCodex(id);
+        },
+      };
+    },
+  };
+}
