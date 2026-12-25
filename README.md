@@ -3,6 +3,9 @@
 원격에서 문서 원문과 버전을 접수하고 별도 워커가 HTML을 생성한다.
 [설계 문서](docs/AGENTS.md)와 [화면 초안](prototype/index.html)에서 전체 흐름을 볼 수 있다.
 
+실행 앱은 `apps/`에, 공통 라이브러리는 `packages/`에 둔다.
+[웹 앱](apps/web)이 [공통 인증 라이브러리](packages/auth)를 사용해 Web과 MCP의 OAuth 요청을 처리한다.
+
 ## 개발 환경과 기본 동작 확인
 
 Node.js 24.20.0, pnpm 10.34.10, PostgreSQL 17을 사용한다. 빈 개발 DB의 연결 문자열을
@@ -20,8 +23,8 @@ pnpm test
 
 1. `pnpm migrate`가 인증 → 문서 → 워커 순서로 완료되고 다시 실행해도 성공해야 한다.
 2. 타입 검사와 테스트가 통과하고 PostgreSQL 통합 테스트가 생략되지 않았는지 확인한다.
-3. `pnpm --filter @hunter/auth start`로 인증 서버를 시작한다. 다른 터미널에서
-   `curl -fsS http://localhost:4000/.well-known/oauth-authorization-server`를 실행해
+3. `pnpm --filter @hunter/web dev`로 웹을 시작한다. 다른 터미널에서 예시 설정 기준으로
+   `curl -fsS -H 'Host: auth.example' http://localhost:3000/.well-known/oauth-authorization-server`를 실행해
    응답의 `issuer`가 [설정 파일](docs-hunter.yaml)의 `auth.issuer`와 같은지 확인한다.
 
 실제 로그인에는 예시 주소를 서비스의 HTTPS 주소로 바꾸고 각 서버 앞에 TLS 프록시를 둔다.
@@ -70,8 +73,8 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 
 운영 컨테이너는 네 개다. PostgreSQL은 `127.0.0.1:22574`에 연결하며 앱은 내부 주소
 `db:5432`를 사용한다. 두 HTTPS 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
-`app`은 `auth.issuer`의 Host를 인증 서버로, 문서 도메인의 `/mcp`와
-`/.well-known/oauth-protected-resource/mcp`를 MCP로, 나머지를 웹으로 보낸다.
+`app`은 문서 도메인의 `/mcp`와 `/.well-known/oauth-protected-resource/mcp`를 MCP로 보낸다.
+웹은 문서 화면과 API를 제공하고, `auth.issuer` 도메인에서는 OAuth 메타데이터, 인가, 등록, 토큰 요청만 처리한다.
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
 Codex의 모델·인증 통신용 네트워크에는 다른 서비스를 연결하지 않는다. 신뢰하는 단일 호스트에서만 사용한다.
 
@@ -141,7 +144,7 @@ try {
 JS
 ```
 
-실제 공급자 연결과 강제 종료 복구는 [워커 수용 테스트](packages/worker/README.md)로 별도 검증한다.
+실제 공급자 연결과 강제 종료 복구는 [워커 수용 테스트](apps/worker/README.md)로 별도 검증한다.
 
 ## gdp-project-agent-template
 

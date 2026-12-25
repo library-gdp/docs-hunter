@@ -13,7 +13,6 @@ const config = z.object({
   issuer: origin,
   web: origin,
   mcp: secure,
-  port: z.int().positive().max(65535),
 })
 export type Config = z.infer<typeof config>
 
