@@ -8,7 +8,7 @@
 
 - Multibranch Declarative Pipeline에서 [Jenkinsfile](../Jenkinsfile)을 사용한다. 신뢰할 수 있는 main 작업만 게시 자격 증명에 접근하도록 Jenkins 권한을 격리한다. PR의 Jenkinsfile이 이 권한을 얻지 않도록 한다.
 - Controller에 Docker Pipeline 플러그인을 설치하고 전용 Linux Agent에 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
-- 각 Agent에서 저장소 루트 기준으로 `docker build -f deploy/Dockerfile.ci -t docs-hunter-ci:local .`을 실행한다. Dockerfile.ci, Node, pnpm 또는 Playwright 버전 변경 시 다시 빌드한다. Jenkins가 매 실행마다 이 이미지로 일회성 컨테이너 하나를 시작해 모든 단계를 실행한다. 서비스 이미지 네 개는 별도 [Dockerfile](Dockerfile)로 빌드한다.
+- 전역 `dockerfile` Agent가 매 실행마다 소스를 체크아웃하고 저장소 루트를 빌드 컨텍스트로 [CI 이미지](Dockerfile.ci)를 빌드한다. Agent에 CI 이미지를 미리 만들 필요는 없다. 모든 단계는 같은 일회성 컨테이너에서 실행되며 산출물 보관 등 파이프라인 작업이 끝나면 작업 공간을 정리한다. 서비스 이미지 네 개는 별도 [Dockerfile](Dockerfile)로 빌드한다.
 - Jenkins 전역 환경 변수 `DOCKER_GID`에 Agent의 `stat -c %g /var/run/docker.sock` 결과를 지정한다. 같은 라벨의 노드는 소켓 그룹 번호를 통일한다. Compose가 작업 공간의 테스트 설정을 마운트하므로 Agent와 Docker 호스트에서 작업 공간의 절대 경로가 같아야 한다.
 - CI는 호스트 네트워크로 루프백의 PostgreSQL과 서비스에 접속한다. [테스트 포트](../apps/acceptance/README.md)를 비우고 호스트당 실행 슬롯을 하나로 제한한다. Docker 소켓은 호스트 제어 권한을 주므로 신뢰하지 않는 PR은 별도의 폐기 가능한 호스트에서 격리한다.
 - 신뢰된 main 작업에 환경 변수 `CONTAINER_REGISTRY=registry.example.org:5000`, `CONTAINER_REPOSITORY=team/docs-hunter`와 사용자/암호 자격 증명 `docs-hunter-registry`를 설정한다. 로그인 대상은 관리자가 지정하고 빌드 요청자가 변경할 수 없게 한다. 인수 테스트 성공 후 `registry.example.org:5000/team/docs-hunter-web:<커밋 SHA>-<빌드 번호>` 형식으로 auth, mcp, web, worker를 게시하고 `deploy/images.env`와 `deploy/compose.yaml`을 보관한다. 레지스트리에서 태그 덮어쓰기를 막고 이전 다이제스트를 보존한다.

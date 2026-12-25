@@ -1,15 +1,14 @@
 pipeline {
   agent {
-    docker {
+    dockerfile {
       label 'docker-host'
-      image 'docs-hunter-ci:local'
+      filename 'deploy/Dockerfile.ci'
       args "--network host --group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
     }
   }
   options {
     disableConcurrentBuilds()
     disableRestartFromStage()
-    skipDefaultCheckout()
   }
   environment {
     HOME = '/tmp/jenkins'
@@ -18,8 +17,6 @@ pipeline {
   stages {
     stage('Verify') {
       steps {
-        deleteDir()
-        checkout scm
         script {
           env.REVISION = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
           env.IMAGE_PREFIX = 'docs-hunter-ci'
@@ -46,6 +43,11 @@ pipeline {
         }
         archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true
       }
+    }
+  }
+  post {
+    cleanup {
+      deleteDir()
     }
   }
 }
