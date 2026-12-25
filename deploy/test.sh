@@ -22,7 +22,7 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
-    if [[ $* == *"run --rm --no-deps --pull never migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
+    if [[ $* == *"run --rm --no-deps --pull never --user node app pnpm migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
 esac
 DOCKER
@@ -43,11 +43,9 @@ if FAIL=push sh deploy/publish.sh; then exit 1; fi
 : > host/log
 sh deploy/publish.sh
 grep -Fxq "login example.org:5000 -u test --password-stdin" host/log
-for service in auth mcp web worker; do
-  grep -Fxq "${service^^}_IMAGE=example.org:5000/org/docs-$service@sha256:$(printf '%064d' 0)" deploy/images.env
-  grep -Fxq "push example.org:5000/org/docs-$service:$IMAGE_TAG" host/log
-done
-[[ $(grep -c '@sha256:' deploy/images.env) == 4 ]]
+grep -Fxq "APP_IMAGE=example.org:5000/org/docs-app@sha256:$(printf '%064d' 0)" deploy/images.env
+grep -Fxq "push example.org:5000/org/docs-app:$IMAGE_TAG" host/log
+[[ $(grep -c '@sha256:' deploy/images.env) == 1 ]]
 reject() {
   if bash deploy/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
 }
@@ -59,7 +57,7 @@ previous=$(readlink host/current)
 reject
 export RECOVERY=compatible
 : > host/log
-echo '      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}' > "$previous/compose.yaml"
+echo '      image: ${AUTH_IMAGE:?required}' > "$previous/compose.yaml"
 reject 2>error
 grep -q 'Manual cutover required' error
 [[ ! -s host/log && $(readlink host/current) == "$previous" ]]

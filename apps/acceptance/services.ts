@@ -47,7 +47,7 @@ function proxy(tls: ReturnType<typeof certificate>, auth: boolean) {
     const target = request(
       {
         hostname: '127.0.0.1',
-        port: auth ? 4000 : mcp ? 4001 : 3000,
+        port: process.env.E2E_EXTERNAL === '1' ? 8870 : auth ? 4000 : mcp ? 4001 : 3000,
         method: req.method,
         path: req.url,
         headers: { ...req.headers, 'x-forwarded-proto': 'https' },

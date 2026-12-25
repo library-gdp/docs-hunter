@@ -38,7 +38,7 @@ ChatGPT로 로그인한다. `codex login status`로 확인한 뒤 같은 환경�
 
 Linux에서 Docker Engine 25 이상, Compose 2.24.4 이상, Bash, OpenSSL을 준비한다.
 저장소 루트에서 위 버전의 Node.js와 pnpm으로 다음을 실행한다. 호스트의
-3000, 4000, 4001, 4443, 4444 포트가 비어 있어야 한다.
+8870, 4443, 4444 포트가 비어 있어야 한다.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -46,13 +46,13 @@ pnpm --filter @hunter/acceptance exec playwright install --with-deps chromium
 deploy/compose-test.sh
 ```
 
-스크립트가 네 이미지를 빌드한 뒤 임시 PostgreSQL에 마이그레이션을 적용하고,
+스크립트가 통합 이미지를 빌드한 뒤 임시 PostgreSQL에 마이그레이션을 적용하고,
 [Playwright 인수 테스트](apps/acceptance/README.md) 중 원문 확인이 끝나면 모의 워커를 시작한다.
 종료 시 테스트 전용 컨테이너와 볼륨을 삭제한다. 운영 DB나 Codex 설치·로그인이 필요 없다.
 빌드만 하려면 `deploy/compose-build.sh`, 같은 이미지를 다시 시험하려면
 `SKIP_BUILD=1 deploy/compose-test.sh`를 실행한다. 두 명령은 공통으로
 `IMAGE_PREFIX`(기본 `docs-hunter`)와 `IMAGE_TAG`(기본 `local`)를 사용한다.
-예를 들어 웹 이미지의 기본 이름은 `docs-hunter-web:local`이다.
+예를 들어 통합 이미지의 기본 이름은 `docs-hunter-app:local`이다.
 
 ## 운영 Compose
 
@@ -62,16 +62,15 @@ Jenkins CI 설정과 별도 운영 배포·복구 절차는 [운영 안내](depl
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
 
-| 공개 주소 예시 | 프록시 대상 |
-| --- | --- |
-| `https://auth.example` 전체 | `127.0.0.1:4000` |
-| `https://docs.example/mcp`, `https://docs.example/.well-known/oauth-protected-resource/mcp` | `127.0.0.1:4001` |
-| `https://docs.example`의 나머지 경로 | `127.0.0.1:3000` |
+운영 컨테이너는 두 개다. PostgreSQL은 `127.0.0.1:22574`에 연결하며 앱은 내부 주소
+`db:5432`를 사용한다. 두 HTTPS 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
+`app`은 `auth.issuer`의 Host를 인증 서버로, 문서 도메인의 `/mcp`와
+`/.well-known/oauth-protected-resource/mcp`를 MCP로, 나머지를 웹으로 보낸다.
+워커도 같은 컨테이너에서 실행한다. 프로세스 하나가 종료되면 앱 전체가 재시작된다.
 
-배포 환경에 검증한 이미지의 다이제스트 참조(`WEB_IMAGE`, `AUTH_IMAGE`, `MCP_IMAGE`,
-`WORKER_IMAGE`), URL에 사용할 수 있는 `POSTGRES_PASSWORD`(최초 1회 `openssl rand -hex 32`로
+배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`), URL에 사용할 수 있는 `POSTGRES_PASSWORD`(최초 1회 `openssl rand -hex 32`로
 생성 후 보관)를 설정한다. 다른 설정 파일은 `CONFIG_FILE`로 지정한다.
-컨테이너의 node 사용자와 아래 워커 계정이 이 파일을 읽을 수 있어야 한다.
+웹·인증·MCP 사용자(UID 1000, 워커가 1000이면 10001)와 아래 워커 계정이 이 파일을 읽을 수 있어야 한다.
 
 docs-hunter 서버에서 일반 사용자 권한의 워커 전용 계정으로 다음 값을 준비한다.
 `CODEX_BIN`은 컨테이너와 아키텍처가 같은 Linux 네이티브 실행 파일의 절대 경로다.
@@ -90,18 +89,18 @@ install -d -m 700 "$CODEX_HOME"
 ```
 
 이미 로그인했다면 해당 경로와 소유 계정의 UID·GID를 사용하고 상태만 확인한다.
-배포 셸에 위 네 변수를 설정한다. Compose는 워커에만 CLI를 읽기 전용으로,
-로그인 디렉터리를 토큰 갱신이 가능하도록 읽기·쓰기로 연결한다.
-CLI 파일 교체 후에는 `docker compose up -d --no-deps --force-recreate worker`로 다시 연결한다.
+배포 셸에 위 네 변수를 설정한다. Compose는 앱에 CLI를 읽기 전용으로,
+로그인 디렉터리를 토큰 갱신이 가능하도록 읽기·쓰기로 연결한다. 디렉터리 권한을 0700으로 유지한다.
+CLI 파일 교체 후에는 `docker compose up -d --no-deps --force-recreate app`로 다시 연결한다.
 동일한 Compose 프로젝트 이름을 유지해야 기존 PostgreSQL 볼륨을 다시 사용한다.
 
 ```bash
 set -e
 export COMPOSE_PROJECT_NAME=docs-hunter
-docker compose pull db web auth mcp worker
+docker compose pull db app
 docker compose up -d --wait db
-docker compose run --rm --no-deps migrate
-docker compose up -d --no-deps --wait web auth mcp worker
+docker compose run --rm --no-deps --user node app pnpm migrate
+docker compose up -d --no-deps --wait app
 docker compose ps
 ```
 
@@ -113,12 +112,12 @@ docker compose ps
 export AUTH_REALM=team AUTH_USERNAME=alice
 read -rs -p '새 계정 암호 입력 ' AUTH_PASSWORD
 export AUTH_PASSWORD
-docker compose exec -e AUTH_REALM -e AUTH_USERNAME -e AUTH_PASSWORD auth pnpm provision
+docker compose exec -e AUTH_REALM -e AUTH_USERNAME -e AUTH_PASSWORD app pnpm --filter @hunter/auth provision
 unset AUTH_PASSWORD
 ```
 
 ```bash
-docker compose exec -T -e AUTH_USERNAME=alice -e PROJECT=example mcp \
+docker compose exec -T -w /srv/apps/mcp -e AUTH_USERNAME=alice -e PROJECT=example app \
   node --import tsx --input-type=module <<'JS'
 import { Pool } from 'pg'
 import { provisionProject } from '@hunter/data'

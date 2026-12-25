@@ -1,23 +1,3 @@
-x-env: &env
-  DATABASE_URL: postgres://hunter:${POSTGRES_PASSWORD:?required}@db:5432/hunter
-  CONFIG_PATH: /srv/docs-hunter.yaml
-
-x-service: &service
-  init: true
-  restart: unless-stopped
-  depends_on:
-    db:
-      condition: service_healthy
-  environment: *env
-  volumes:
-    - &config
-      type: bind
-      source: ${CONFIG_FILE:-./docs-hunter.yaml}
-      target: /srv/docs-hunter.yaml
-      read_only: true
-      bind:
-        create_host_path: false
-
 x-health: &health
   interval: 10s
   timeout: 5s
@@ -28,6 +8,7 @@ x-health: &health
 services:
   db:
     image: postgres:17-alpine
+    ports: ["127.0.0.1:22574:5432"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: hunter
@@ -39,44 +20,25 @@ services:
       <<: *health
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hunter", "-d", "hunter"]
 
-  migrate:
-    image: ${AUTH_IMAGE:?required}
-    profiles: [ops]
-    working_dir: /srv
-    command: ["pnpm", "migrate"]
-    environment: *env
-
-  auth:
-    <<: *service
-    image: ${AUTH_IMAGE:?required}
-    ports: ["127.0.0.1:4000:4000"]
+  app:
+    image: ${APP_IMAGE:?required}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:8870:8870"]
     healthcheck:
       <<: *health
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/.well-known/oauth-authorization-server').then(r => process.exit(+!r.ok))"]
-
-  mcp:
-    <<: *service
-    image: ${MCP_IMAGE:?required}
-    ports: ["127.0.0.1:4001:4001"]
-    healthcheck:
-      <<: *health
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/.well-known/oauth-protected-resource/mcp').then(r => process.exit(+!r.ok))"]
-
-  web:
-    <<: *service
-    image: ${WEB_IMAGE:?required}
-    ports: ["127.0.0.1:3000:3000"]
-    healthcheck:
-      <<: *health
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(+!r.ok))"]
-
-  worker:
-    <<: *service
-    image: ${WORKER_IMAGE:?required}
-    user: "${CODEX_UID:?required}:${CODEX_GID:?required}"
+      test: ["CMD", "node", "gateway.mjs", "--check"]
     tmpfs: [/tmp]
     volumes:
-      - *config
+      - type: bind
+        source: ${CONFIG_FILE:-./docs-hunter.yaml}
+        target: /srv/docs-hunter.yaml
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${CODEX_BIN:?required}
         target: /usr/local/bin/codex
@@ -89,7 +51,10 @@ services:
         bind:
           create_host_path: false
     environment:
-      <<: *env
+      DATABASE_URL: postgres://hunter:${POSTGRES_PASSWORD:?required}@db:5432/hunter
+      CONFIG_PATH: /srv/docs-hunter.yaml
+      CODEX_UID: ${CODEX_UID:?required}
+      CODEX_GID: ${CODEX_GID:?required}
       HOME: /tmp
       CODEX_HOME: /var/lib/codex
 
