@@ -58,7 +58,7 @@ deploy/compose-test.sh
 
 Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한다.
 [검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과한 통합 앱 이미지를 Docker Hub의
-`<namespace>/docs-hunter-app`에 게시한다. Folder Properties와 자격 증명 설정은
+`<namespace>/docs-hunter-app`에 게시한다. Folder Properties와 전역 자격 증명 설정은
 [Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
 
 [별도 운영 배포·복구 절차](deploy/README.md#별도-운영-배포-절차)에 따라 수동 배포 시

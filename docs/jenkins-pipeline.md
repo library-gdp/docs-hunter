@@ -52,7 +52,7 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 
 앞의 네 단계가 모두 성공하면 Publish를 실행한다. `docs-hunter` 폴더에서 **Expose these properties at build start**를 활성화해 빌드 시작 시점부터 `DOCKER_GID`, `CONTAINER_REGISTRY=docker.io`, `CONTAINER_REPOSITORY=<namespace>/docs-hunter`를 제공한다.
 
-Publish의 `withCredentials` 블록에서만 폴더 자격 증명 `docs-hunter-registry`의 Docker Hub 사용자명과 Personal Access Token을 `REGISTRY_USER`, `REGISTRY_PASSWORD`로 [deploy/publish.sh](../deploy/publish.sh)에 전달한다. 스크립트는 로컬 이미지에 `docker.io/<namespace>/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 태그를 붙여 게시한다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
+Publish의 `withCredentials` 블록에서만 전역 자격 증명 `gdp-docker-common-credentials`의 Docker Hub 사용자명과 Personal Access Token을 `REGISTRY_USER`, `REGISTRY_PASSWORD`로 [deploy/publish.sh](../deploy/publish.sh)에 전달한다. 스크립트는 로컬 이미지에 `docker.io/<namespace>/docs-hunter-app:<커밋 SHA>-<빌드 번호>` 태그를 붙여 게시한다. 스크립트는 임시 Docker 설정 디렉터리에 로그인 정보를 저장하고 종료 시 삭제한다.
 
 통합 이미지의 푸시와 SHA-256 다이제스트 확인이 모두 성공하면 Jenkins가 다음 파일을 보관하고 지문을 기록한다.
 

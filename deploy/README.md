@@ -29,14 +29,15 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
 
-### 3. Docker Hub 자격 증명 등록
+### 3. Docker Hub 전역 자격 증명 확인
 
-Docker Hub에 `<namespace>/docs-hunter-app` 저장소를 준비한다. 게시 권한이 있는 계정에서 **Read & Write** 권한의 Personal Access Token을 발급한다. Jenkins의 `docs-hunter` 폴더에서 **Credentials**를 열고 폴더의 자격 증명 저장소에서 **Add Credentials**를 선택해 아래 값으로 저장한다.
+Docker Hub에 `<namespace>/docs-hunter-app` 저장소를 준비한다. Jenkins에 이미 등록된 전역 자격 증명을 사용한다. 아래 설정과 해당 저장소에 대한 게시 권한을 확인한다. `docs-hunter` 폴더에 자격 증명을 별도로 등록할 필요가 없다.
 
 | 항목 | 값 |
 | --- | --- |
 | Kind | Username with password |
-| ID | `docs-hunter-registry` |
+| Scope | Global |
+| ID | `gdp-docker-common-credentials` |
 | Username | 토큰을 발급한 Docker Hub 사용자명 |
 | Password | Docker Hub Personal Access Token (Read & Write) |
 

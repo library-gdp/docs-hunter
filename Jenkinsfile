@@ -79,7 +79,7 @@ pipeline {
         }
       }
       steps {
-        withCredentials([usernamePassword(credentialsId: 'docs-hunter-registry', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
+        withCredentials([usernamePassword(credentialsId: 'gdp-docker-common-credentials', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
           sh 'sh deploy/publish.sh'
         }
         archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true
