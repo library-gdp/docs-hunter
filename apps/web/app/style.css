@@ -1,7 +1,8 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 * { box-sizing:border-box }
-.viewer { margin:0; color:#20242b; font:14px/1.6 system-ui,sans-serif; letter-spacing:-.02em; display:flex; height:100dvh }
+body { margin:0; color:#20242b; font:14px/1.6 system-ui,sans-serif; letter-spacing:-.02em }
+.viewer { display:flex; height:100dvh }
 button,select,input { font:inherit; color:inherit; letter-spacing:inherit; border:none; background:none; padding:0 }
 button,select { cursor:pointer }
 button,header,.field,.toolbar,.tabs,#meta,.caption,#type,h2 { display:flex; align-items:center; gap:8px }

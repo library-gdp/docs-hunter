@@ -39,6 +39,7 @@ export default function Viewer() {
   useEffect(() => {
     const controller = new AbortController()
     let poll: number
+    let opened = false
     let pinned = request?.url ?? location.pathname
     function fail(status: number) {
       controller.abort()
@@ -72,6 +73,7 @@ export default function Viewer() {
         if (controller.signal.aborted) return
         const doc = workspace.version
         setData(workspace)
+        opened = true
         if (action === 'open') {
           pinned = doc ? path(doc) : '/'
           history.replaceState(null, '', pinned)
@@ -97,7 +99,7 @@ export default function Viewer() {
       }
     }
     const check = () => {
-      if (!document.hidden) void read('check')
+      if (opened && !document.hidden) void read('check')
     }
     document.addEventListener('visibilitychange', check)
     window.addEventListener('pageshow', check)
