@@ -1,32 +1,57 @@
-# docs-hunter Agent API 명세
+# docs-hunter Agent 모듈 API 명세
 
-구현 전 설계안이다. 원격 워커는 버전 하나를 HTML 조각으로 변환할 때 SDK의 `render`를 한 번 호출한다. 이 문서는 워커와 SDK, SDK와 Claude Code·OpenCode·Codex 어댑터 사이의 내부 호출을 정의한다. 아래 타입과 오류 이름은 언어에 독립적인 제안이다.
+애플리케이션 안에서 문서 한 버전을 HTML로 변환하는 라이브러리의 설계안이다. 워커는 `Renderer` 인터페이스에 의존한다. Agent 모듈은 세션의 수명 주기를 관리하고, 공급자 어댑터는 각 벤더의 SDK 호출과 이벤트 처리를 담당한다.
 
-[로컬 에이전트의 MCP 도구](architecture.md#도구)는 원문과 작업을 저장한 뒤 접수 링크를 반환한다. 로컬 클라이언트가 종료되어도 워커가 독립적으로 처리한다. 클라이언트에는 공급자 선택, 세션 제어, 추가 turn을 위한 API를 노출하지 않는다.
+## 모듈 경계
 
-## 워커 → SDK
+| 사용하는 코드 | 의존하는 인터페이스 | 책임 |
+| --- | --- | --- |
+| 애플리케이션 시작 코드 | `createRenderer` | [설정](rendering.md#의존성-역전)으로 선택한 어댑터와 제한 시간을 주입하고 워커에 구현체를 전달한다. |
+| 워커 | `Renderer.render` | 선점한 작업의 버전을 전달하고 반환값에 따라 검증, 게시, 재시도를 결정한다. |
+| Agent 모듈 | `AgentProvider`, `Session` | 시도마다 새 세션을 열어 한 번만 실행하고 정리한다. |
+| 회수 작업 | `AgentProvider.cleanup` | 시도에 기록된 공급자의 잔여 자원을 회수한다. |
+
+[MCP 접수](architecture.md#도구)와 DB 접근은 모듈 외부에서 처리한다. 워커는 벤더 SDK나 세션 핸들을 참조하지 않는다. 아래는 언어 독립적인 의사 코드다. `async` 함수는 완료를 기다릴 수 있고, `Result<T, E>`는 `Ok(T)` 또는 `Err(E)` 중 하나다. 취소 신호는 호출 컨텍스트로 전파한다.
+
+## 워커가 사용하는 인터페이스
 
 ```text
-render(attempt: Attempt, version: RenderVersion) -> FinalHtml | RenderError
-```
+type ProviderName = "claude-code" | "opencode" | "codex"
+record Attempt(id: string, jobId: string, number: integer, provider: ProviderName)
+record RenderVersion(format: "markdown" | "text", content: string, renderPrompt: string?)
+record FinalHtml(html: string)
+record RenderError(code: RenderErrorCode, stage: "open" | "runTurn")
+type RenderErrorCode = RENDER_TIMEOUT | PROVIDER_UNAVAILABLE | PROVIDER_REJECTED
+                     | INVALID_OUTPUT | CANCELLED
 
-호출은 최종 결과 또는 오류 하나로 끝난다. 워커는 작업을 선점한 뒤 DB 잠금을 풀고 호출한다. 취소 신호는 호출 컨텍스트로 전달한다. 아래 JSON은 메모리에서 주고받는 값의 예시다.
-
-```json
-{
-  "attempt": {
-    "id": "a42-2",
-    "jobId": "j42",
-    "number": 2,
-    "provider": "codex"
-  },
-  "version": {
-    "format": "markdown",
-    "content": "# 업로드 검증\n성공 48건, 실패 2건",
-    "renderPrompt": "결과를 표로 정리해 줘."
-  }
+interface Renderer {
+    async render(attempt: Attempt, version: RenderVersion) -> Result<FinalHtml, RenderError>
 }
+
+createRenderer(provider: AgentProvider, timeout: Duration) -> Renderer
 ```
+
+시작 코드는 양수인 `timeout_seconds`를 `Duration`으로 변환한다. 생성된 `Renderer`는 여러 작업에 공유할 수 있다. 동시에 호출해도 세션, 마감 시각과 취소 범위는 호출마다 독립적이다. 입력값은 변경하지 않는다.
+
+### 호출 예시
+
+```text
+# 애플리케이션 시작 시 (설정 예시에서 provider는 "codex")
+provider = registry.resolve(config.renderer.provider)
+renderer = createRenderer(provider, seconds(config.renderer.timeout_seconds))
+
+# 워커가 작업 선점 트랜잭션을 끝낸 뒤
+attempt = Attempt(id="a42-2", jobId="j42", number=2, provider="codex")
+version = RenderVersion(format="markdown", content="# 업로드 검증\n성공 48건, 실패 2건",
+                        renderPrompt="결과를 표로 정리해 줘.")
+match await renderer.render(attempt, version):
+    Ok(result) -> validateAndPublish(attempt, result.html)
+    Err(error) -> handleRenderError(attempt, error)
+```
+
+예시의 `validateAndPublish`와 `handleRenderError`는 워커의 처리 절차다. 워커 단위 테스트에서는 `Renderer`를 대역으로 교체해 성공과 실패를 각각 재현할 수 있다.
+
+### 인자와 반환값
 
 | 필드 | 타입 | 규칙 |
 | --- | --- | --- |
@@ -40,29 +65,31 @@ render(attempt: Attempt, version: RenderVersion) -> FinalHtml | RenderError
 
 워커는 접수된 버전에서 위 세 문서 필드만 추출한다. 재시도에도 같은 값을 사용한다. 공급자와 제한값은 [워커 설정](rendering.md#의존성-역전)에서 결정한다. 요청자가 지정할 수 없다.
 
-### 성공 결과
-
-```json
-{
-  "html": "<h1>업로드 검증</h1><table><tr><th>성공</th><th>실패</th></tr><tr><td>48건</td><td>2건</td></tr></table>"
-}
-```
-
 `FinalHtml.html`은 비어 있지 않은 UTF-8 HTML 조각이다. 어댑터는 성공 종료가 확인된 turn의 최종 응답만 반환한다. 시작 확인, 진행 이벤트, 중간 텍스트와 도구 출력은 결과에서 제외한다. 스트림이 종료 확인 없이 끊기면 부분 결과를 폐기한다. 성공 결과도 게시 전까지는 신뢰하지 않는다.
 
-## SDK → 공급자 어댑터
+## 공급자 어댑터 인터페이스
 
 ```text
-AgentProvider.open(attemptId: string, deadline: Deadline) -> Session
-Session.runTurn(instructions: string, renderPrompt: string?,
-                rawDocument: {format: string, content: string},
-                deadline: Deadline) -> FinalHtml
-Session.cancel() -> void
-Session.close() -> void
-AgentProvider.cleanup(attemptId: string) -> void
+interface AgentProvider {
+    name: ProviderName
+    async open(attemptId: string, deadline: Deadline) -> Result<Session, OpenError>
+    async cleanup(attemptId: string) -> Result<void, CleanupError>
+}
+
+interface Session {
+    async runTurn(instructions: string, renderPrompt: string?,
+                  rawDocument: RawDocument, deadline: Deadline) -> Result<FinalHtml, TurnError>
+    async cancel() -> Result<void, CleanupError>
+    async close() -> Result<void, CleanupError>
+}
+
+record RawDocument(format: "markdown" | "text", content: string)
+type OpenError = RENDER_TIMEOUT | PROVIDER_UNAVAILABLE | PROVIDER_REJECTED | CANCELLED
+type TurnError = OpenError | INVALID_OUTPUT
+type CleanupError = CLEANUP_TIMEOUT | CLEANUP_FAILED
 ```
 
-각 연산은 실패 시 아래 공통 오류로 종료한다. SDK는 `render` 진입 시점에 `timeout_seconds`를 더해 단조 시계 기준 마감 시각을 계산한다. `open`과 `runTurn`은 같은 마감 시각을 사용한다. 세션 생성에 소요된 시간만큼 turn의 남은 시간이 줄어든다.
+어댑터는 벤더 오류를 위 코드로 변환한다. 모듈은 실패한 연산 이름을 붙여 워커에 반환한다. 정리 오류는 회수 작업에만 전달한다. SDK는 `render` 진입 시점에 `timeout_seconds`를 더해 단조 시계 기준 마감 시각을 계산한다. `open`과 `runTurn`은 같은 마감 시각을 사용한다. 세션 생성에 소요된 시간만큼 turn의 남은 시간이 줄어든다.
 
 | 연산 | 호출 조건과 완료 기준 |
 | --- | --- |
@@ -82,11 +109,7 @@ AgentProvider.cleanup(attemptId: string) -> void
 
 ## 오류와 작업 상태
 
-`RenderError`는 `code`와 실패한 `stage`로 구성한다. SDK 단계는 `open` 또는 `runTurn`이다. 공급자별 오류는 어댑터에서 공통 코드로 변환한다.
-
-```json
-{"code": "RENDER_TIMEOUT", "stage": "runTurn"}
-```
+예를 들어 turn 대기 중에 마감 시각이 지나면 `render`는 `Err(RenderError(code=RENDER_TIMEOUT, stage="runTurn"))`을 반환한다. 재시도 여부는 워커가 결정한다.
 
 | 코드 | 판정 기준 | 워커 처리 |
 | --- | --- | --- |
@@ -101,7 +124,7 @@ AgentProvider.cleanup(attemptId: string) -> void
 - **재시도** — 현재 시도 번호가 `max_attempts`보다 작으면 지연 후 `queued`로 돌린다. 다음 선점에서 새 시도 ID와 세션을 사용한다. 한도에 도달하거나 즉시 실패하면 `failed`로 종료하고 원문을 유지한다.
 - **게시** — 워커는 [HTML 허용 목록과 격리 규칙](rendering.md#원문과-출력-경계)에 따라 파서로 검증한다. 스크립트, 이벤트 속성, 외부 리소스가 있으면 게시를 거절한다. 검증된 HTML 저장과 `ready` 전환은 한 트랜잭션에서 처리한다.
 - **경합** — 워커가 성공 또는 실패를 기록할 때는 `rendering` 상태, 유효 임대, 시도 번호 일치를 모두 확인한다. 만료된 시도는 회수 작업이 만료와 번호를 다시 확인해 처리한다. 이전 시도의 늦은 응답은 새 시도의 상태를 바꾸지 못한다.
-- **외부 조회** — 권한을 확인한 뒤 [상태 조회 도구](architecture.md#도구)는 `failed`일 때만 공개용 `errorCode`를 추가한다. 위 실패 코드만 허용하고 취소 신호, 내부 단계, 벤더 메시지, 세션 정보는 전달하지 않는다. 웹에서는 대기·처리·실패 중에도 원문을 읽을 수 있다.
+- **외부 조회** — 권한을 확인한 뒤 [상태 조회 도구](architecture.md#도구)는 `failed`일 때만 공개용 `errorCode`를 추가한다. `RENDER_TIMEOUT`, `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `INVALID_OUTPUT`, `LEASE_EXPIRED`, `UNSAFE_HTML`만 허용하고 취소 신호, 내부 단계, 벤더 메시지, 세션 정보는 전달하지 않는다. 웹에서는 대기·처리·실패 중에도 원문을 읽을 수 있다.
 
 ## 어댑터 계약 테스트
 

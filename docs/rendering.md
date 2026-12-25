@@ -4,7 +4,7 @@
 
 ## 의존성 역전
 
-SDK 내부에서 다음 포트를 정의한다. 예시는 언어 독립적인 의사 코드다.
+워커는 `Renderer`에 의존한다. SDK는 [공급자 포트](agent-api.md#공급자-어댑터-인터페이스)를 정의한다. 아래는 오류 타입을 생략한 호출 개요다.
 
 ```text
 AgentProvider.open(attemptId, deadline) -> Session
@@ -29,17 +29,23 @@ max_attempts = 3
 ## 한 번의 시도
 
 ```text
-render(attempt, version):
-    session = null
-    try:
-        session = provider.open(attempt.id, deadline)
-        return session.runTurn(template, version.renderPrompt, version.content, deadline)
-    catch timeout or cancellation:
-        if session exists: cancelWithinLimit(session)
-        raise
-    finally:
-        if session exists: closeWithinLimit(session)
-        else: provider.cleanup(attempt.id)
+async render(attempt, version):
+    deadline = monotonicNow() + timeout
+    match await provider.open(attempt.id, deadline):
+        Err(code):
+            await cleanupWithinLimit(provider, attempt.id)
+            return Err(RenderError(code, "open"))
+        Ok(session):
+            try:
+                raw = RawDocument(version.format, version.content)
+                match await session.runTurn(template, version.renderPrompt, raw, deadline):
+                    Ok(html): return Ok(html)
+                    Err(code):
+                        if code in [RENDER_TIMEOUT, CANCELLED]:
+                            await cancelWithinLimit(session)
+                        return Err(RenderError(code, "runTurn"))
+            finally:
+                await closeWithinLimit(session)
 ```
 
 정리는 요청 취소와 별도의 제한 시간으로 실행한다. 종료된 turn의 세션을 재사용하지 않는다. 부분 생성이나 종료 실패도 회수할 수 있도록 어댑터는 시도 ID로 자원을 찾아 멱등하게 정리해야 한다. 정리 실패는 별도 기록하고 회수 작업이 재시도한다. 워커가 강제 종료되면 회수 작업이 임대 만료 시도를 찾아 당시 공급자의 cleanup을 실행한다.
