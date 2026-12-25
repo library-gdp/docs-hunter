@@ -1,9 +1,11 @@
 import { Codex, type CodexOptions } from "@openai/codex-sdk";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { accessSync, constants, mkdirSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, basename } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { join, basename, isAbsolute } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { instructions, type AgentProvider } from "./agent";
 
@@ -73,13 +75,45 @@ export async function cleanupCodex(id: string) {
   return "CLEANUP_TIMEOUT" as const;
 }
 
+// Resolve once, outside the SDK. Never use a package-manager shim or fall
+// back to the SDK's bundled CLI when the server installation is missing.
+export function serverCodex() {
+  const codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex");
+  if (!isAbsolute(codexHome)) throw new Error("Absolute CODEX_HOME required");
+  const binary = (process.env.PATH ?? "")
+    .split(":")
+    .filter((dir) => isAbsolute(dir) && !dir.split("/").includes("node_modules"))
+    .map((dir) => join(dir, "codex"))
+    .find((file) => {
+      try {
+        accessSync(file, constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  if (!binary) throw new Error("Server Codex required");
+  // The CLI reports its login method on stderr. Never log either stream.
+  const status = spawnSync(binary, ["login", "status"], {
+    env: { HOME: homedir(), CODEX_HOME: codexHome, PATH: "/usr/bin:/bin" },
+    timeout: 5000,
+    killSignal: "SIGKILL",
+    encoding: "utf8",
+  });
+  if (
+    status.status !== 0 ||
+    !/^Logged in using ChatGPT\r?$/m.test(status.stderr + "\n" + status.stdout)
+  )
+    throw new Error("Codex ChatGPT login required");
+  return { binary, codexHome };
+}
+
 type Client = Pick<Codex, "startThread">;
 export function createCodexProvider(
-  apiKey: string,
+  runtime = serverCodex(),
   createClient: (options: CodexOptions) => Client = (options) =>
     new Codex(options),
 ): AgentProvider {
-  if (!apiKey.trim()) throw new Error("OPENAI_API_KEY required");
   if (process.platform !== "linux")
     throw new Error("Codex cleanup requires Linux procfs");
   return {
@@ -90,11 +124,22 @@ export function createCodexProvider(
       const home = homeFor(id);
       mkdirSync(home, { mode: 0o700 });
       const client = createClient({
-        apiKey,
-        env: { HOME: home, CODEX_HOME: home, PATH: "/usr/bin:/bin" },
+        codexPathOverride: fileURLToPath(
+          new URL("./codex-exec.sh", import.meta.url),
+        ),
+        env: {
+          HOME: home,
+          CODEX_HOME: runtime.codexHome,
+          HUNTER_CODEX: runtime.binary,
+          PATH: "/usr/bin:/bin",
+        },
         config: {
+          forced_login_method: "chatgpt",
+          project_doc_max_bytes: 0,
           developer_instructions: instructions,
           features: {
+            skip_host_skill_discovery: true,
+            skill_mcp_dependency_install: false,
             shell_tool: false,
             unified_exec: false,
             view_image: false,

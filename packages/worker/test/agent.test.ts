@@ -42,7 +42,6 @@ it("checks provider and positive limits before polling", () => {
   expect(configure(yaml, providers).maxAttempts).toBe(2);
   for (const change of ["fake", "3", "2"])
     expect(() => configure(yaml.replace(change, "0"), providers)).toThrow();
-  expect(() => createCodexProvider(" ")).toThrow();
 });
 
 it("uses one deadline for open and runTurn, and closes after final output", async () => {
@@ -139,7 +138,7 @@ it("isolates Codex, never accepts a partial response and starts a new thread on 
     .mockResolvedValueOnce({ usage: null, finalResponse: "<p>partial</p>" })
     .mockResolvedValueOnce({ usage: {}, finalResponse: "<p>final</p>" });
   const startThread = vi.fn(() => ({ run }) as unknown as Thread);
-  const provider = createCodexProvider("local-fake", () => ({ startThread }));
+  const provider = createCodexProvider({binary: "/unused/codex", codexHome: "/unused"}, () => ({ startThread }));
   const renderer = createRenderer(provider, 5000);
   expect(await renderer.render(attempt, version)).toEqual({
     stage: "runTurn",

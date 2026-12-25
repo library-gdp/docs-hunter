@@ -1,13 +1,24 @@
 import { fork } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { type AddressInfo } from "node:net";
 import { once } from "node:events";
 import { zstdDecompressSync } from "node:zlib";
-import { expect, it } from "vitest";
-import { Codex } from "@openai/codex-sdk";
-import { createCodexProvider, createRenderer } from "../src/index";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loopback } from "./loopback";
+import { createCodexProvider, createRenderer, serverCodex } from "../src/index";
+
+let codexHome: string;
+beforeEach(async () => {
+  codexHome = await mkdtemp(join(tmpdir(), "hunter-test-codex-"));
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(codexHome, { recursive: true, force: true });
+});
 
 // Exercise the native binary and SDK without upstream credentials or requests.
 it.runIf(process.platform === "linux")(
@@ -60,12 +71,8 @@ it.runIf(process.platform === "linux")(
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     try {
-      const baseUrl =
-        "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/v1";
-      const provider = createCodexProvider(
-        "hunter-fake-key",
-        (options) => new Codex({ ...options, baseUrl }),
-      );
+      await writeFile(join(codexHome, "config.toml"), "invalid config!");
+      const provider = loopback((server.address() as AddressInfo).port, codexHome);
       const attempt = {
         id: crypto.randomUUID(),
         number: 1,
@@ -91,7 +98,7 @@ it.runIf(process.platform === "linux")(
         expect(developer).not.toContain(value);
       }
       for (const value of [attempt.id, attempt.jobId, "hunter-fake-key"])
-        expect(JSON.stringify(input)).not.toContain(value);
+        expect(JSON.stringify(input).includes(value), value).toBe(false);
     } finally {
       server.close();
       server.closeAllConnections();
@@ -143,17 +150,13 @@ it.runIf(process.platform === "linux")(
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const { port } = server.address() as AddressInfo;
-    const provider = createCodexProvider(
-      "hunter-fake-key",
-      (options) =>
-        new Codex({ ...options, baseUrl: `http://127.0.0.1:${port}/v1` }),
-    );
+    const provider = loopback(port, codexHome);
     const jobId = crypto.randomUUID();
     const first = crypto.randomUUID();
     const retry = crypto.randomUUID();
     const worker = fork(
       new URL("./codex-child.ts", import.meta.url),
-      [first, jobId, String(port)],
+      [first, jobId, String(port), codexHome],
       {
         execArgv: ["--import", "tsx"],
         env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR },
@@ -203,4 +206,60 @@ it.runIf(process.platform === "linux")(
     }
   },
   65000,
+);
+
+it.runIf(process.platform === "linux")(
+  "uses only the server's ChatGPT login and keeps credentials out of the CLI environment",
+  async () => {
+    vi.stubEnv("HOME", codexHome);
+    vi.stubEnv("CODEX_HOME", undefined);
+    vi.stubEnv("PATH", codexHome);
+    vi.stubEnv("OPENAI_API_KEY", "ignored");
+    vi.stubEnv("CODEX_API_KEY", "ignored");
+    vi.stubEnv("DATABASE_URL", "ignored");
+    expect(() => createCodexProvider()).toThrow("Server Codex required");
+
+    const binary = join(codexHome, "codex");
+    const stub = (status: string, exit = 0) =>
+      writeFile(
+        binary,
+        `#!/bin/sh
+set -e
+[ "$*" = "login status" ]
+[ -z "$OPENAI_API_KEY$CODEX_API_KEY$DATABASE_URL" ]
+echo "${status}" >&2
+exit ${exit}
+`,
+        { mode: 0o700 },
+      );
+    await stub("Not logged in", 1);
+    expect(() => createCodexProvider()).toThrow("Codex ChatGPT login required");
+    await stub("Logged in using API key: private");
+    expect(() => createCodexProvider()).toThrow("Codex ChatGPT login required");
+    await stub("Logged in using ChatGPT");
+    expect(serverCodex()).toEqual({
+      binary,
+      codexHome: join(codexHome, ".codex"),
+    });
+    vi.stubEnv("CODEX_HOME", codexHome);
+    const provider = createCodexProvider(serverCodex(), (options) => {
+      expect(options.apiKey).toBeUndefined();
+      expect(options.config?.forced_login_method).toBe("chatgpt");
+      expect(options.env).toEqual({
+        HOME: expect.stringContaining("hunter-codex-"),
+        CODEX_HOME: codexHome,
+        HUNTER_CODEX: binary,
+        PATH: "/usr/bin:/bin",
+      });
+      throw new Error("fixture complete");
+    });
+    const id = crypto.randomUUID();
+    try {
+      const signal = new AbortController().signal;
+      await expect(provider.open(id, { signal, at: Date.now() + 5000 }))
+        .rejects.toThrow("fixture complete");
+    } finally {
+      await provider.cleanup(id);
+    }
+  },
 );
