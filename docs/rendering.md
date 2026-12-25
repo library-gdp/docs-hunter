@@ -14,7 +14,7 @@ Session.close()
 AgentProvider.cleanup(attemptId)
 ```
 
-애플리케이션 시작 지점에서만 공급자 레지스트리와 설정 파일을 읽고 구현체를 SDK에 주입한다. Claude Code, OpenCode, Codex 어댑터가 각각 벤더 이벤트를 공통 결과와 오류로 변환한다. turn 시작 확인이나 중간 출력은 완료가 아니다. 실제 벤더별 제어 방식과 지원 여부는 어댑터 통합 테스트로 검증한다.
+초기 렌더링 에이전트는 Codex다. 워커 기동 시 설정 파일을 읽고 [Codex 어댑터](agent-api.md#codex-어댑터)를 내부 Renderer에 주입한다. 어댑터는 OpenAI의 공식 TypeScript 패키지 `@openai/codex-sdk`를 호출한다. Claude Code와 OpenCode는 향후 확장 후보로 둔다.
 
 ## 설정 파일
 
@@ -22,7 +22,7 @@ docs-hunter의 표준 설정 파일은 `docs-hunter.yaml`이다. 모든 애플�
 
 ```yaml
 renderer:
-  provider: codex  # claude-code | opencode | codex
+  provider: codex
   timeout_seconds: 120
   max_attempts: 3
 ```

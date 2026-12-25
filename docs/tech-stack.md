@@ -14,7 +14,7 @@
 | 원격 MCP | [공식 TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk), Streamable HTTP | [MCP 도구](mcp.md)의 입력을 검증한 뒤 접수·조회 로직을 호출한다. 프로토콜 처리는 SDK에 맡긴다. |
 | 저장소와 큐 | PostgreSQL, node-postgres(`pg`), node-pg-migrate | 유일 제약, 행 잠금, 조건부 갱신을 SQL로 명시하고 스키마 변경을 버전별로 관리한다. |
 | 인증 | [oidc-provider](https://github.com/panva/node-oidc-provider) 후보, PostgreSQL 저장 어댑터 | Web과 MCP가 하나의 인증 서버를 사용한다. 아래 호환성 검증을 통과한 뒤 채택한다. |
-| 렌더링 | Node.js 워커, 자체 Renderer SDK, parse5 | 공급자별 세션 제어는 어댑터에 두고 모든 결과에 같은 HTML 검증 정책을 적용한다. |
+| 렌더링 | Node.js 워커, Codex, [OpenAI Codex SDK](https://developers.openai.com/codex/sdk/) (`@openai/codex-sdk`), parse5 | Codex 어댑터가 SDK로 문서별 HTML을 생성하고 워커가 게시 전에 검증한다. |
 | 테스트 | Vitest, Playwright | 실제 PostgreSQL과 모의 공급자로 장애 복구를 재현하고 브라우저에서 화면 흐름을 확인한다. |
 | CI/CD | Jenkins Pipeline | 코드 검증부터 이미지 빌드, 배포와 배포 후 확인까지 한 파이프라인에서 추적한다. |
 | 배포 | Docker Compose | 서비스별 이미지와 실행 설정을 관리하고 워커를 웹과 독립적으로 재시작한다. |
@@ -24,7 +24,7 @@
 1. **웹**은 같은 출처의 BFF를 호출한다. 프로젝트·탭·작업 실행별로 트리 펼침 상태를 구분한다. 처리 중인 버전을 열면 상태를 주기적으로 조회하고 완료·실패 또는 화면 이탈 시 중단한다. 최신 버전은 서버가 접수 순번으로 결정한다.
 2. **Next.js 서버**는 Node.js에서 화면과 BFF, 웹 API를 함께 제공한다. BFF는 브라우저 세션에 연결된 Web 토큰으로 웹 API를 호출한다. **MCP 서버**는 별도 Node.js 프로세스에서 MCP 토큰을 검증한다. 두 API는 각각 인증을 마친 뒤 공통 서비스에서 프로젝트 접근 권한과 문서·버전의 소속을 확인한다.
 3. **인증 서버**는 별도 프로세스로 실행한다. [공통 인증 설계](authentication.md)에 따라 브라우저에는 세션 쿠키를 전달하고 Web 토큰은 BFF가 보관한다. MCP 연결에는 별도 토큰을 발급한다.
-4. **워커**는 [Agent 모듈](agent-api.md)의 `Renderer`만 호출한다. `docs-hunter.yaml`에서 Claude Code, OpenCode, Codex 중 하나를 선택하고 자격 증명은 배포 환경에서 주입한다. 워커를 재시작해 공급자를 교체한다.
+4. **워커**는 [Agent 모듈](agent-api.md)의 `Renderer`를 통해 Codex를 호출한다. 초기 배포에서는 `docs-hunter.yaml`의 `renderer.provider`를 `codex`로 지정한다. OpenAI 자격 증명은 배포 시 워커에만 주입한다.
 
 ### 접수와 작업 선점
 
@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | 1. 인증 호환성 | 실제 MCP 클라이언트와 Web BFF로 각각 로그인한다. HTTPS 클라이언트 메타데이터 URL, 최초 승인, PKCE S256, 불투명 토큰 발급·철회를 시험한다. | 사전 등록 없이 MCP 연결이 가능하고 잘못된 콜백과 다른 대상의 토큰은 거절된다. 한 연결을 철회해도 다른 연결은 유지된다. 미지원 항목이 있으면 인증 서버 후보를 재검토한다. |
 | 2. 접수와 복구 | 실제 PostgreSQL에서 동일 요청과 서로 다른 요청을 동시에 제출한다. 워커를 중단하고 임대 만료 후 다른 워커가 재시도하도록 한다. | 중복 접수는 한 건만 남고 새 요청은 별도 순번을 받는다. 이전 시도의 늦은 결과가 새 결과를 덮어쓰지 않는다. |
-| 3. 공급자 연동 | 첫 후보인 Codex부터 성공, 시간 초과, 강제 종료를 재현한다. 다른 어댑터에도 같은 테스트를 적용한다. | 시도당 최대 한 번의 turn, 도구 제한, 시도 ID 기반 세션 회수를 확인한 공급자만 활성화한다. |
+| 3. Codex 연동 | 배포용 워커 이미지에서 실제 OpenAI Codex SDK로 성공, 시간 초과, 강제 종료를 재현한다. | 시도당 최대 한 번의 turn, 도구 제한, 시도 ID 기반 세션 회수를 확인한 뒤 배포한다. |
 | 4. 웹 수용 테스트 | Playwright로 [제품 수용 시나리오](requirements.md)를 실행한다. | 작업별 펼침 상태, 원문 대조, 버전 링크 복귀, 권한 없는 조회 차단과 금지 HTML 게시 거절을 확인한다. |
 
 ## Jenkins CI/CD와 Docker Compose 배포

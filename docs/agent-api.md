@@ -57,7 +57,7 @@ result = await renderer.render(attempt, version)
 | `id` | 문자열 | 이번 시도의 고유 ID. 워커가 세션을 열기 전에 공급자 이름과 함께 저장한다. |
 | `jobId` | 문자열 | 문서 접수 시 발급된 작업 ID |
 | `number` | 정수 | 작업별 시도 번호. 1부터 시작해 선점할 때마다 1씩 증가한다. |
-| `provider` | `ProviderName` | 렌더러에 연결된 공급자의 이름. `claude-code`, `opencode`, `codex` 중 하나다. |
+| `provider` | `ProviderName` | 렌더러에 연결된 공급자의 이름. 초기 등록값은 `codex`다. |
 
 #### 두 번째 인자 · `version` (문서 내용)
 
@@ -92,7 +92,15 @@ result = await renderer.render(attempt, version)
 
 ## 공급자 어댑터 인터페이스
 
-Claude Code, OpenCode, Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`는 공급자별 세션을 관리하고, `Session`은 한 시도에서 에이전트와 한 번 주고받는 작업(turn)을 담당한다. 워커는 이 세션을 직접 제어하지 않는다.
+Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`는 공급자별 세션을 관리하고, `Session`은 한 시도에서 에이전트와 한 번 주고받는 작업(turn)을 담당한다. 워커는 이 세션을 직접 제어하지 않는다.
+
+### Codex 어댑터
+
+[OpenAI Codex SDK의 TypeScript 사용법](https://github.com/openai/codex/blob/main/sdk/typescript/README.md)에 따라 내부 계약을 다음과 같이 구현한다.
+
+- `open`은 시도 ID에 실행 자원을 연결하고 `codex.startThread()`로 새 스레드를 만든다. 재시도에도 이전 스레드를 이어 쓰지 않는다.
+- `runTurn`은 남은 시간과 호출 취소를 반영한 `AbortSignal`을 `thread.run(input, { signal })`에 전달한다. 성공한 호출의 `finalResponse`만 워커의 HTML 검증 단계로 넘긴다.
+- `cancel`은 실행 중단을 요청한다. `close`와 `cleanup`은 어댑터가 구현할 정리 계약이다. 취소 신호를 보낸 뒤에도 실행 자원이 남는지 확인한다. 워커 강제 종료 후에는 별도 회수 작업이 시도 ID로 해당 자원만 정리할 수 있어야 한다.
 
 ### 세션 생성과 실행
 
@@ -147,7 +155,7 @@ Claude Code, OpenCode, Codex 어댑터는 아래 두 인터페이스를 구현�
 
 ## 어댑터 계약 테스트
 
-세 공급자에 동일한 시나리오를 적용한다. 호출 순서와 저장 결과를 함께 확인한다.
+초기에는 Codex에 아래 시나리오를 적용한다. 공급자 교체는 테스트용 어댑터를 함께 등록해 검증한다. 호출 순서와 저장 결과를 함께 확인한다.
 
 | 조건 | 기대 결과 |
 | --- | --- |
