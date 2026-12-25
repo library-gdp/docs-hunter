@@ -1,6 +1,6 @@
 # docs-hunter 초기 기술 스택 제안
 
-**상태는 검토 중이다.** 현재 [화면 초안](../prototype/index.html)은 HTML, CSS, JavaScript로 작성돼 있다. 아래는 첫 서비스 구현을 위한 권장안이다. 동작과 API 계약은 [기능정의서](functional-specification.md)와 각 설계 문서를 따른다.
+**Next.js(App Router)와 Tailwind CSS로 웹을 구현하고, Jenkins로 CI/CD를 수행하며 Docker Compose로 배포한다.** 현재 [화면 초안](../prototype/index.html)은 HTML, CSS, JavaScript로 작성돼 있다. 나머지 기술 선택은 초기 제안이며 동작과 API 계약은 [기능정의서](functional-specification.md)와 각 설계 문서를 따른다.
 
 **TypeScript로 웹과 서버를 개발하고, PostgreSQL 한 곳에 문서와 렌더링 작업을 저장한다.** 접수 서버와 워커는 별도 프로세스로 실행한다. 워커가 중단돼도 업로드한 사용자는 접수 ID와 버전 링크를 바로 받고 원문을 열 수 있어야 한다.
 
@@ -9,18 +9,20 @@
 | 영역 | 제안 | 선택 근거 |
 | --- | --- | --- |
 | 개발 환경 | Node.js LTS, TypeScript strict, pnpm workspace | 한 저장소에서 웹과 서버가 상태 및 오류 타입을 공유하고 서버 전용 코드는 별도 패키지로 관리한다. |
-| 웹 | React, Vite, CSS Modules | 화면 초안의 스타일을 옮기면서 문서 트리, 작업별 트리, 버전 뷰어를 독립적으로 테스트한다. 로그인 후 사용하는 화면이라 초기에는 정적 빌드로 배포한다. |
-| 웹 API와 BFF | Fastify, Zod | 브라우저 세션 처리와 문서 조회를 분리하고 요청과 YAML 설정을 실행 시점에 검증한다. |
+| 웹 | Next.js App Router, React, Tailwind CSS | 공통 레이아웃에 탐색기를 두고 문서와 버전별 URL을 페이지에 연결한다. 검색, 트리 펼침과 접기 등 상호작용은 클라이언트 컴포넌트가 담당한다. |
+| 웹 API와 BFF | [Next.js Route Handlers](https://nextjs.org/docs/app/getting-started/route-handlers), Zod | 한 Next.js 앱에서 브라우저 세션 처리와 웹 API를 각각 구현한다. 요청과 YAML 설정은 실행 시점에 검증한다. |
 | 원격 MCP | [공식 TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk), Streamable HTTP | [MCP 도구](mcp.md)의 입력을 검증한 뒤 접수·조회 로직을 호출한다. 프로토콜 처리는 SDK에 맡긴다. |
 | 저장소와 큐 | PostgreSQL, node-postgres(`pg`), node-pg-migrate | 유일 제약, 행 잠금, 조건부 갱신을 SQL로 명시하고 스키마 변경을 버전별로 관리한다. |
 | 인증 | [oidc-provider](https://github.com/panva/node-oidc-provider) 후보, PostgreSQL 저장 어댑터 | Web과 MCP가 하나의 인증 서버를 사용한다. 아래 호환성 검증을 통과한 뒤 채택한다. |
 | 렌더링 | Node.js 워커, 자체 Renderer SDK, parse5 | 공급자별 세션 제어는 어댑터에 두고 모든 결과에 같은 HTML 검증 정책을 적용한다. |
-| 테스트와 배포 | Vitest, Playwright, Docker Compose, GitHub Actions | 로컬과 CI에서 실제 PostgreSQL과 모의 공급자로 장애 복구를 재현하고 브라우저에서 화면 흐름을 확인한다. |
+| 테스트 | Vitest, Playwright | 실제 PostgreSQL과 모의 공급자로 장애 복구를 재현하고 브라우저에서 화면 흐름을 확인한다. |
+| CI/CD | Jenkins Pipeline | 코드 검증부터 이미지 빌드, 배포와 배포 후 확인까지 한 파이프라인에서 추적한다. |
+| 배포 | Docker Compose | 서비스별 이미지와 실행 설정을 관리하고 워커를 웹과 독립적으로 재시작한다. |
 
 ## 실행 구조와 데이터 흐름
 
 1. **웹**은 같은 출처의 BFF를 호출한다. 프로젝트·탭·작업 실행별로 트리 펼침 상태를 구분한다. 처리 중인 버전을 열면 상태를 주기적으로 조회하고 완료·실패 또는 화면 이탈 시 중단한다. 최신 버전은 서버가 접수 순번으로 결정한다.
-2. **API 프로세스**는 웹 빌드 파일, BFF, 웹 API와 MCP 엔드포인트를 제공한다. Web과 MCP의 인증 처리를 각각 거친 뒤 공통 서비스에서 프로젝트 접근 권한과 문서·버전의 소속을 확인한다.
+2. **Next.js 서버**는 Node.js에서 화면과 BFF, 웹 API를 함께 제공한다. BFF는 브라우저 세션에 연결된 Web 토큰으로 웹 API를 호출한다. **MCP 서버**는 별도 Node.js 프로세스에서 MCP 토큰을 검증한다. 두 API는 각각 인증을 마친 뒤 공통 서비스에서 프로젝트 접근 권한과 문서·버전의 소속을 확인한다.
 3. **인증 서버**는 별도 프로세스로 실행한다. [공통 인증 설계](authentication.md)에 따라 브라우저에는 세션 쿠키를 전달하고 Web 토큰은 BFF가 보관한다. MCP 연결에는 별도 토큰을 발급한다.
 4. **워커**는 [Agent 모듈](agent-api.md)의 `Renderer`만 호출한다. `docs-hunter.yaml`에서 Claude Code, OpenCode, Codex 중 하나를 선택하고 자격 증명은 배포 환경에서 주입한다. 워커를 재시작해 공급자를 교체한다.
 
@@ -45,4 +47,11 @@
 | 3. 공급자 연동 | 첫 후보인 Codex부터 성공, 시간 초과, 강제 종료를 재현한다. 다른 어댑터에도 같은 테스트를 적용한다. | 시도당 최대 한 번의 turn, 도구 제한, 시도 ID 기반 세션 회수를 확인한 공급자만 활성화한다. |
 | 4. 웹 수용 테스트 | Playwright로 [제품 수용 시나리오](requirements.md)를 실행한다. | 작업별 펼침 상태, 원문 대조, 버전 링크 복귀, 권한 없는 조회 차단과 금지 HTML 게시 거절을 확인한다. |
 
-첫 구현에서 런타임과 패키지의 호환 버전을 확인해 저장소에 고정한다. CI에서는 타입 검사, 단위 테스트, DB 통합 테스트, 웹 빌드와 브라우저 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
+## Jenkins CI/CD와 Docker Compose 배포
+
+첫 구현에서 런타임과 패키지의 호환 버전을 확인해 저장소에 고정한다. 다음은 [Jenkinsfile](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)과 [운영용 Compose 설정](https://docs.docker.com/compose/how-tos/production/)에 반영할 절차다.
+
+1. **검증** — Jenkins가 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
+2. **빌드와 통합 테스트** — Next.js, MCP 서버, 인증 서버, 워커의 이미지를 빌드한다. 임시 Compose 환경에서 마이그레이션을 적용하고 모의 공급자로 Playwright 수용 테스트를 실행한다.
+3. **배포** — 배포 대상 커밋의 테스트를 통과한 이미지를 레지스트리에 게시한다. Jenkins가 이미지 다이제스트를 기록하고 배포 호스트에서 Compose로 같은 이미지를 내려받는다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL 데이터는 영속 볼륨에 보관한다.
+4. **배포 확인과 복구** — 서비스 상태와 테스트 문서의 접수·렌더링·열람을 확인한다. 실패하면 배포를 실패로 기록하고 DB 스키마와 호환되는 이전 이미지 조합으로 복구한다. 호환되지 않는 변경은 배포 전에 별도 데이터 복구 절차를 마련한다.
