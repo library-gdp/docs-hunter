@@ -1,0 +1,17 @@
+auth:
+  issuer: https://auth.example
+  web: https://docs.example
+  mcp: https://docs.example/mcp
+  port: 4000
+
+mcp:
+  port: 4001
+  max_content_bytes: 1048576
+
+web:
+  poll_ms: 3000
+
+renderer:
+  provider: codex
+  timeout_seconds: 120
+  max_attempts: 3

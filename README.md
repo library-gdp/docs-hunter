@@ -1,4 +1,39 @@
-# gdp-project-agent-template
+# docs-hunter
+
+원격에서 문서 원문과 버전을 접수하고 별도 워커가 HTML을 생성한다.
+[설계 문서](docs/AGENTS.md)와 [화면 초안](prototype/index.html)에서 전체 흐름을 볼 수 있다.
+
+## 개발 환경과 기본 동작 확인
+
+Node.js 24.20.0, pnpm 10.34.10, PostgreSQL 17을 사용한다. 빈 개발 DB의 연결 문자열을
+`DATABASE_URL`에, 별도 테스트 DB의 연결 문자열을 `TEST_DATABASE_URL`에 설정한다.
+두 DB 모두 스키마와 테이블을 생성할 권한이 필요하다. 저장소 루트에서 실행한다.
+
+```bash
+corepack enable pnpm
+export CONFIG_PATH="$PWD/docs-hunter.yaml"
+pnpm install --frozen-lockfile
+pnpm migrate
+pnpm typecheck
+pnpm test
+```
+
+1. `pnpm migrate`가 인증 → 문서 → 워커 순서로 완료되고 다시 실행해도 성공해야 한다.
+2. 타입 검사와 테스트가 통과하고 PostgreSQL 통합 테스트가 생략되지 않았는지 확인한다.
+3. `pnpm --filter @hunter/auth start`로 인증 서버를 시작한다. 다른 터미널에서
+   `curl -fsS http://localhost:4000/.well-known/oauth-authorization-server`를 실행해
+   응답의 `issuer`가 [설정 파일](docs-hunter.yaml)의 `auth.issuer`와 같은지 확인한다.
+
+실제 로그인에는 예시 주소를 서비스의 HTTPS 주소로 바꾸고 각 서버 앞에 TLS 프록시를 둔다.
+계정 생성 시에만 `AUTH_REALM`, `AUTH_USERNAME`, `AUTH_PASSWORD`를 환경에 제공해
+`pnpm --filter @hunter/auth provision`을 실행한다. 출력한 사용자 ID로
+`@hunter/data`의 `provisionProject`에서 프로젝트 권한을 지정한다.
+
+Linux에서 `pnpm --filter @hunter/worker start`로 워커를 별도 실행한다.
+`OPENAI_API_KEY`는 워커 프로세스에만 주입한다. 워커 설정을 바꾸면 재시작한다.
+설계에서 미정인 본문 상한과 웹 상태 조회 주기는 각각 1 MiB와 3초를 기본값으로 둔다.
+
+## gdp-project-agent-template
 
 코딩 에이전트(Claude Code, Codex, OpenCode 등)에 공통으로 적용할 규칙을 담은 프로젝트 템플릿.
 
