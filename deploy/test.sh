@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Offline contract tests. Only disposable files, fake Docker and fake fetch.
 set -euo pipefail
-for file in ops/*.sh; do bash -n "$file"; done
-node --check ops/smoke.mjs
+for file in deploy/*.sh; do bash -n "$file"; done
+node --check deploy/smoke.mjs
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-cp -r ops compose.yaml "$temp/"
+cp -r deploy "$temp/"
 cd "$temp"
 export RELEASE_ROOT=$temp/host PATH=$temp:$PATH
 mkdir "$RELEASE_ROOT"
@@ -17,7 +17,10 @@ echo "$*" >> "$RELEASE_ROOT/log"
 case "$1" in
   login) read -r password; [[ $password == test ]] ;;
   tag) ;;
-  push) printf 'tag: digest: sha256:%064d size: 42\n' 0 ;;
+  push)
+    printf 'tag: digest: sha256:%064d size: 42\n' 0
+    if [[ ${FAIL:-} == push ]]; then exit 1; fi
+    ;;
   compose)
     if [[ $* == *"run --rm --no-deps --pull never migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
@@ -29,17 +32,29 @@ echo smoke >> "$RELEASE_ROOT/log"
 [[ ${FAIL:-} != smoke ]]
 TIMEOUT
 chmod +x docker timeout
-export REGISTRY_USER=test REGISTRY_PASSWORD=test REGISTRY_PREFIX=example.org/org/docs
+export REGISTRY_USER=test REGISTRY_PASSWORD=test CONTAINER_REGISTRY=example.org:5000 CONTAINER_REPOSITORY=org/docs
 export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-1
-bash ops/publish.sh
-[[ $(grep -c '@sha256:' images.env) == 4 ]]
+if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
+if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
+if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
+[[ ! -e host/log ]]
+if FAIL=push sh deploy/publish.sh; then exit 1; fi
+[[ ! -e deploy/images.env ]]
+: > host/log
+sh deploy/publish.sh
+grep -Fxq "login example.org:5000 -u test --password-stdin" host/log
+for service in auth mcp web worker; do
+  grep -Fxq "${service^^}_IMAGE=example.org:5000/org/docs-$service@sha256:$(printf '%064d' 0)" deploy/images.env
+  grep -Fxq "push example.org:5000/org/docs-$service:$IMAGE_TAG" host/log
+done
+[[ $(grep -c '@sha256:' deploy/images.env) == 4 ]]
 reject() {
-  if bash ops/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
+  if bash deploy/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
 }
 export RECOVERY=unverified
 reject
 export RECOVERY=bootstrap
-bash ops/deploy.sh
+bash deploy/deploy.sh
 previous=$(readlink host/current)
 reject
 export RECOVERY=compatible
@@ -48,16 +63,16 @@ echo '      OPENAI_API_KEY: ${OPENAI_API_KEY:?required}' > "$previous/compose.ya
 reject 2>error
 grep -q 'Manual cutover required' error
 [[ ! -s host/log && $(readlink host/current) == "$previous" ]]
-cp compose.yaml "$previous/compose.yaml"
+cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log
 FAIL=smoke reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 2 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
-bash ops/deploy.sh
+bash deploy/deploy.sh
 [[ $(readlink host/current) != "$previous" ]]
-sed -i 's/@sha256:.*/:latest/' images.env
+sed -i 's/@sha256:.*/:latest/' deploy/images.env
 reject
 cat > mock.mjs <<'MOCK'
 let content
@@ -78,6 +93,6 @@ global.fetch = async (url, init) => {
 }
 MOCK
 export SMOKE_TOKEN=test SMOKE_PROJECT=test SMOKE_MCP_URL=https://example.org/mcp
-RENDER_STATUS=ready node --import ./mock.mjs ops/smoke.mjs
-if RENDER_STATUS=failed node --import ./mock.mjs ops/smoke.mjs 2>/dev/null; then exit 1; fi
+RENDER_STATUS=ready node --import ./mock.mjs deploy/smoke.mjs
+if RENDER_STATUS=failed node --import ./mock.mjs deploy/smoke.mjs 2>/dev/null; then exit 1; fi
 echo 'Offline release tests passed'

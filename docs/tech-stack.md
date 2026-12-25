@@ -1,6 +1,6 @@
 # docs-hunter 초기 기술 스택 제안
 
-**Next.js(App Router)와 Tailwind CSS로 웹을 구현하고, Jenkins로 CI/CD를 수행하며 Docker Compose로 배포한다.** 현재 [화면 초안](../prototype/index.html)은 HTML, CSS, JavaScript로 작성돼 있다. 나머지 기술 선택은 초기 제안이며 동작과 API 계약은 [기능정의서](functional-specification.md)와 각 설계 문서를 따른다.
+**Next.js(App Router)와 Tailwind CSS로 웹을 구현하고, Jenkins로 CI와 이미지 게시를 수행하며 Docker Compose로 배포한다.** 현재 [화면 초안](../prototype/index.html)은 HTML, CSS, JavaScript로 작성돼 있다. 나머지 기술 선택은 초기 제안이며 동작과 API 계약은 [기능정의서](functional-specification.md)와 각 설계 문서를 따른다.
 
 **TypeScript로 웹과 서버를 개발하고, PostgreSQL 한 곳에 문서와 렌더링 작업을 저장한다.** 접수 서버와 워커는 별도 프로세스로 실행한다. 워커가 중단돼도 업로드한 사용자는 접수 ID와 버전 링크를 바로 받고 원문을 열 수 있어야 한다.
 
@@ -16,7 +16,7 @@
 | 인증 | [oidc-provider](https://github.com/panva/node-oidc-provider) 후보, PostgreSQL 저장 어댑터 | Web과 MCP가 하나의 인증 서버를 사용한다. 아래 호환성 검증을 통과한 뒤 채택한다. |
 | 렌더링 | Node.js 워커, Codex, [OpenAI Codex SDK](https://developers.openai.com/codex/sdk/) (`@openai/codex-sdk`), parse5 | Codex 어댑터가 SDK로 문서별 HTML을 생성하고 워커가 게시 전에 검증한다. |
 | 테스트 | Vitest, Playwright | 실제 PostgreSQL과 모의 공급자로 장애 복구를 재현하고 브라우저에서 화면 흐름을 확인한다. |
-| CI/CD | Jenkins Pipeline | 코드 검증부터 이미지 빌드, 배포와 배포 후 확인까지 한 파이프라인에서 추적한다. |
+| CI/CD | Jenkins Pipeline | 코드 검증부터 이미지 빌드와 게시까지 한 파이프라인에서 추적한다. |
 | 배포 | Docker Compose | 서비스별 이미지와 실행 설정을 관리하고 워커를 웹과 독립적으로 재시작한다. |
 
 ## 실행 구조와 데이터 흐름
@@ -51,7 +51,8 @@
 
 첫 구현에서 런타임과 패키지의 호환 버전을 확인해 저장소에 고정한다. 다음은 [Jenkinsfile](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)과 [운영용 Compose 설정](https://docs.docker.com/compose/how-tos/production/)에 반영할 절차다.
 
-1. **검증** — Jenkins가 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
+1. **검증** — Jenkins가 `docker-host` 노드의 [단계별 일회성 컨테이너](jenkins-pipeline.md)에서 작업 공간을 공유한다. Node 컨테이너에서 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
 2. **빌드와 통합 테스트** — Next.js, MCP 서버, 인증 서버, 워커의 이미지를 빌드한다. 임시 Compose 환경에서 마이그레이션을 적용하고 모의 공급자로 Playwright 수용 테스트를 실행한다.
-3. **배포** — 배포 대상 커밋의 테스트를 통과한 이미지를 레지스트리에 게시한다. Jenkins가 이미지 다이제스트를 기록하고 배포 호스트에서 Compose로 같은 이미지를 내려받는다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL 데이터는 영속 볼륨에 보관한다.
-4. **배포 확인과 복구** — 서비스 상태와 테스트 문서의 접수·렌더링·열람을 확인한다. 실패하면 배포를 실패로 기록하고 DB 스키마와 호환되는 이전 이미지 조합으로 복구한다. 호환되지 않는 변경은 배포 전에 별도 데이터 복구 절차를 마련한다.
+3. **이미지 게시** — main CI가 테스트를 통과한 이미지를 [설정한 레지스트리와 저장소](../deploy/README.md)에 게시하고 이미지 다이제스트를 기록한다. 여기서 Jenkins 파이프라인이 종료된다.
+4. **별도 운영 배포** — 승인 후 배포 호스트에서 Compose로 같은 이미지를 내려받는다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL 데이터는 영속 볼륨에 보관한다.
+5. **배포 확인과 복구** — 서비스 상태와 테스트 문서의 접수·렌더링·열람을 확인한다. 실패하면 배포를 실패로 기록하고 DB 스키마와 호환되는 이전 이미지 조합으로 복구한다. 호환되지 않는 변경은 배포 전에 별도 데이터 복구 절차를 마련한다.

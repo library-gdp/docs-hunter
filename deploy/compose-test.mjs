@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 
 function config(...overrides) {
   const output = execFileSync('docker', [
-    'compose', '--env-file', '/dev/null', '-f', 'compose.yaml', ...overrides,
+    'compose', '--env-file', '/dev/null', '-f', 'deploy/compose.yaml', ...overrides,
     '--profile', 'ops', 'config', '--format', 'json',
   ], {
     env: {
@@ -32,7 +32,7 @@ for (const [source, target, readOnly] of [
   assert.equal(mount.bind.create_host_path, false)
 }
 
-const mock = config('-f', 'compose.test.yaml')
+const mock = config('-f', 'deploy/compose.test.yaml')
 assert.deepEqual(mock.worker.command, ['pnpm', 'start:mock'])
 assert.equal(mock.worker.user, 'node')
 assert.deepEqual(mock.worker.volumes, mock.auth.volumes)
