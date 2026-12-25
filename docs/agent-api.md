@@ -1,103 +1,122 @@
 # docs-hunter Agent 모듈 API 명세
 
-애플리케이션 안에서 문서 한 버전을 HTML로 변환하는 라이브러리의 설계안이다. 워커는 `Renderer` 인터페이스에 의존한다. Agent 모듈은 세션의 수명 주기를 관리하고, 공급자 어댑터는 각 벤더의 SDK 호출과 이벤트 처리를 담당한다.
+워커는 문서 한 버전을 HTML로 변환할 때 `renderer.render(attempt, version)`을 호출한다. `attempt`는 이번 실행을 식별하고, `version`은 변환할 원문과 표현 요청을 담는다. Agent 모듈은 세션을 열고 에이전트에게 한 번 작업을 요청한 뒤 세션을 정리한다.
 
-## 모듈 경계
-
-| 사용하는 코드 | 의존하는 인터페이스 | 책임 |
-| --- | --- | --- |
-| 애플리케이션 시작 코드 | `createRenderer` | [설정](rendering.md#의존성-역전)으로 선택한 어댑터와 제한 시간을 주입하고 워커에 구현체를 전달한다. |
-| 워커 | `Renderer.render` | 선점한 작업의 버전을 전달하고 반환값에 따라 검증, 게시, 재시도를 결정한다. |
-| Agent 모듈 | `AgentProvider`, `Session` | 시도마다 새 세션을 열어 한 번만 실행하고 정리한다. |
-| 회수 작업 | `AgentProvider.cleanup` | 시도에 기록된 공급자의 잔여 자원을 회수한다. |
-
-[MCP 접수](architecture.md#도구)와 DB 접근은 모듈 외부에서 처리한다. 워커는 벤더 SDK나 세션 핸들을 참조하지 않는다. 아래는 언어 독립적인 의사 코드다. `async` 함수는 완료를 기다릴 수 있고, `Result<T, E>`는 `Ok(T)` 또는 `Err(E)` 중 하나다. 취소 신호는 호출 컨텍스트로 전파한다.
+이 문서는 애플리케이션 내부 라이브러리의 설계안이다. [문서 접수](architecture.md#도구)는 MCP 서버가 담당하고, 결과 검증과 DB 저장은 워커가 담당한다.
 
 ## 워커가 사용하는 인터페이스
 
-```text
-type ProviderName = "claude-code" | "opencode" | "codex"
-record Attempt(id: string, jobId: string, number: integer, provider: ProviderName)
-record RenderVersion(format: "markdown" | "text", content: string, renderPrompt: string?)
-record FinalHtml(html: string)
-record RenderError(code: RenderErrorCode, stage: "open" | "runTurn")
-type RenderErrorCode = RENDER_TIMEOUT | PROVIDER_UNAVAILABLE | PROVIDER_REJECTED
-                     | INVALID_OUTPUT | CANCELLED
-
-interface Renderer {
-    async render(attempt: Attempt, version: RenderVersion) -> Result<FinalHtml, RenderError>
-}
-
-createRenderer(provider: AgentProvider, timeout: Duration) -> Renderer
-```
-
-시작 코드는 양수인 `timeout_seconds`를 `Duration`으로 변환한다. 생성된 `Renderer`는 여러 작업에 공유할 수 있다. 동시에 호출해도 세션, 마감 시각과 취소 범위는 호출마다 독립적이다. 입력값은 변경하지 않는다.
-
-### 호출 예시
-
-```text
-# 애플리케이션 시작 시 (설정 예시에서 provider는 "codex")
-provider = registry.resolve(config.renderer.provider)
-renderer = createRenderer(provider, seconds(config.renderer.timeout_seconds))
-
-# 워커가 작업 선점 트랜잭션을 끝낸 뒤
-attempt = Attempt(id="a42-2", jobId="j42", number=2, provider="codex")
-version = RenderVersion(format="markdown", content="# 업로드 검증\n성공 48건, 실패 2건",
-                        renderPrompt="결과를 표로 정리해 줘.")
-match await renderer.render(attempt, version):
-    Ok(result) -> validateAndPublish(attempt, result.html)
-    Err(error) -> handleRenderError(attempt, error)
-```
-
-예시의 `validateAndPublish`와 `handleRenderError`는 워커의 처리 절차다. 워커 단위 테스트에서는 `Renderer`를 대역으로 교체해 성공과 실패를 각각 재현할 수 있다.
-
-### 인자와 반환값
-
-| 필드 | 타입 | 규칙 |
+| 시점 | 호출 | 결과 |
 | --- | --- | --- |
-| `attempt.id` | string | 워커가 선점마다 새로 발급하는 고유 ID. 세션을 열기 전에 공급자와 함께 영속화한다. |
-| `attempt.jobId` | string | 접수된 작업 ID. 재시도해도 유지한다. |
-| `attempt.number` | integer | 작업별 시도 번호. 최초 1부터 선점할 때마다 1씩 증가한다. |
-| `attempt.provider` | string | 기동 시 주입된 `claude-code`, `opencode`, `codex` 중 하나. 해당 시도에 실제 사용할 공급자와 일치해야 한다. |
-| `version.format` | string | `markdown` 또는 `text`. 두 문서 유형에 같은 변환 규칙을 적용한다. |
-| `version.content` | string | 해당 작업에 연결된 버전의 비어 있지 않은 UTF-8 원문. 최신 버전으로 다시 조회하거나 잘라내지 않는다. |
-| `version.renderPrompt` | string, 선택 | 생략하면 기본 지시문만 사용한다. 공백뿐인 값과 UTF-8 기준 4 KiB 초과는 접수 시 거절한다. |
+| 애플리케이션 시작 시 | `createRenderer(provider, timeout)` | 워커가 공유할 렌더러(`Renderer`) |
+| 워커가 작업을 선점할 때마다 | `renderer.render(attempt, version)` | 성공하면 HTML 조각, 실패하면 원인과 발생 단계 |
 
-워커는 접수된 버전에서 위 세 문서 필드만 추출한다. 재시도에도 같은 값을 사용한다. 공급자와 제한값은 [워커 설정](rendering.md#의존성-역전)에서 결정한다. 요청자가 지정할 수 없다.
+### 1. 렌더러 만들기
 
-`FinalHtml.html`은 비어 있지 않은 UTF-8 HTML 조각이다. 어댑터는 성공 종료가 확인된 turn의 최종 응답만 반환한다. 시작 확인, 진행 이벤트, 중간 텍스트와 도구 출력은 결과에서 제외한다. 스트림이 종료 확인 없이 끊기면 부분 결과를 폐기한다. 성공 결과도 게시 전까지는 신뢰하지 않는다.
+애플리케이션 시작 코드가 [워커 설정](rendering.md#의존성-역전)을 읽어 두 인자를 준비한다. 아래는 Codex를 사용하고 한 번의 시도에 120초를 허용하는 예시다.
+
+```text
+provider = registry.resolve("codex")
+renderer = createRenderer(provider, seconds(120))
+```
+
+| 인자 | 타입 | 설명 |
+| --- | --- | --- |
+| `provider` | `AgentProvider` | 설정에 지정한 이름으로 찾은 공급자 어댑터 객체다. 이 객체가 실제 에이전트 SDK를 호출한다. |
+| `timeout` | `Duration` | 세션 생성부터 최종 응답까지 허용하는 시간이다. 양수인 `timeout_seconds`를 시간 값으로 변환한다. |
+
+시작 코드는 반환된 `Renderer`를 워커에 전달한다. 여러 작업이 같은 렌더러를 동시에 사용해도 세션, 제한 시간과 취소 범위는 호출마다 독립적이다.
+
+### 2. 문서 한 버전 렌더링하기
+
+워커는 작업을 선점하고 DB 잠금을 해제한 뒤 `render`를 한 번 호출한다. 아래 예시는 작업 `j42`의 첫 시도가 시간 초과로 끝나 두 번째 시도에서 같은 검증 보고서를 다시 변환하는 상황이다.
+
+```text
+attempt = Attempt(
+    id="a42-2",
+    jobId="j42",
+    number=2,
+    provider="codex"
+)
+version = RenderVersion(
+    format="markdown",
+    content="# 업로드 검증\\n성공 48건, 실패 2건",
+    renderPrompt="결과를 표로 정리해 줘."
+)
+result = await renderer.render(attempt, version)
+```
+
+`await`는 워커가 최종 결과를 기다린다는 뜻이다. 호출을 취소하면 호출 컨텍스트를 통해 Agent 모듈에 취소 신호가 전달된다. 모듈은 두 인자의 값을 변경하지 않는다.
+
+#### 첫 번째 인자 · `attempt` (실행 정보)
+
+`Attempt`의 네 필드는 모두 필수다. **재시도할 때 작업 ID는 유지하고 시도 ID는 새로 발급한다.** 예를 들어 같은 작업 `j42`의 첫 시도는 `a42-1`, 두 번째 시도는 `a42-2`다.
+
+| 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| `id` | 문자열 | 이번 시도의 고유 ID. 워커가 세션을 열기 전에 공급자 이름과 함께 저장한다. |
+| `jobId` | 문자열 | 문서 접수 시 발급된 작업 ID |
+| `number` | 정수 | 작업별 시도 번호. 1부터 시작해 선점할 때마다 1씩 증가한다. |
+| `provider` | `ProviderName` | 렌더러에 연결된 공급자의 이름. `claude-code`, `opencode`, `codex` 중 하나다. |
+
+#### 두 번째 인자 · `version` (문서 내용)
+
+워커는 작업에 연결된 버전에서 아래 필드만 읽어 `RenderVersion`을 만든다. 새 버전이 접수되더라도 재시도에는 처음 접수한 버전의 값을 그대로 사용한다.
+
+| 필드 | 타입 | 필수 여부 | 의미 |
+| --- | --- | --- | --- |
+| `format` | 문자열 | 필수 | 원문 형식. `markdown` 또는 `text` |
+| `content` | 문자열 | 필수 | 비어 있지 않은 UTF-8 원문 전체 |
+| `renderPrompt` | 문자열 | 선택 | 표 구성 등 표현 요청. 생략하면 기본 지시문만 적용한다. 공백뿐이거나 UTF-8 기준 4 KiB를 넘으면 접수 시 거절한다. |
+
+### 3. 결과 처리하기
+
+`render`는 성공과 실패 중 한 가지 결과만 반환한다. 아래 표는 반환 타입 `Result<FinalHtml, RenderError>`를 읽는 방법이다.
+
+| 결과 | 워커가 읽는 값 | 다음 행동 |
+| --- | --- | --- |
+| 성공 · `Ok(FinalHtml)` | `html`에 담긴 비어 있지 않은 UTF-8 HTML 조각 | HTML을 검증하고 게시 조건을 확인한다. |
+| 실패 · `Err(RenderError)` | `code`는 [오류 원인](#오류와-작업-상태), `stage`는 발생 단계다. | 오류 코드와 남은 시도 횟수에 따라 재시도 여부를 결정한다. |
+
+**성공 예시** — 위 검증 보고서를 변환하면 `html`에 다음과 같은 조각이 담긴다. 보고서에 기록된 실패 2건도 그대로 보존한다.
+
+```html
+<h1>업로드 검증</h1>
+<table>
+  <tr><th>성공</th><th>실패</th></tr>
+  <tr><td>48건</td><td>2건</td></tr>
+</table>
+```
+
+**실패 예시** — 세션을 연 뒤 최종 응답을 기다리다가 120초 제한에 도달하면 `code`는 `RENDER_TIMEOUT`, `stage`는 `runTurn`이다. 세션을 만드는 동안 제한에 도달했다면 같은 오류 코드에 `stage`가 `open`으로 기록된다.
 
 ## 공급자 어댑터 인터페이스
 
-```text
-interface AgentProvider {
-    name: ProviderName
-    async open(attemptId: string, deadline: Deadline) -> Result<Session, OpenError>
-    async cleanup(attemptId: string) -> Result<void, CleanupError>
-}
+Claude Code, OpenCode, Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`는 공급자별 세션을 관리하고, `Session`은 한 시도에서 에이전트와 한 번 주고받는 작업(turn)을 담당한다. 워커는 이 세션을 직접 제어하지 않는다.
 
-interface Session {
-    async runTurn(instructions: string, renderPrompt: string?,
-                  rawDocument: RawDocument, deadline: Deadline) -> Result<FinalHtml, TurnError>
-    async cancel() -> Result<void, CleanupError>
-    async close() -> Result<void, CleanupError>
-}
+### 세션 생성과 실행
 
-record RawDocument(format: "markdown" | "text", content: string)
-type OpenError = RENDER_TIMEOUT | PROVIDER_UNAVAILABLE | PROVIDER_REJECTED | CANCELLED
-type TurnError = OpenError | INVALID_OUTPUT
-type CleanupError = CLEANUP_TIMEOUT | CLEANUP_FAILED
-```
+`AgentProvider.name`은 공급자 이름(`ProviderName`)이다. 아래 메서드는 모두 비동기이며, 성공하면 표에 적힌 값을 반환하고 실패하면 공급자별 오류를 공통 코드로 변환해 반환한다.
 
-어댑터는 벤더 오류를 위 코드로 변환한다. 모듈은 실패한 연산 이름을 붙여 워커에 반환한다. 정리 오류는 회수 작업에만 전달한다. SDK는 `render` 진입 시점에 `timeout_seconds`를 더해 단조 시계 기준 마감 시각을 계산한다. `open`과 `runTurn`은 같은 마감 시각을 사용한다. 세션 생성에 소요된 시간만큼 turn의 남은 시간이 줄어든다.
+| 메서드 | 성공 시 반환값 | 호출 규칙 |
+| --- | --- | --- |
+| `AgentProvider.open(attemptId, deadline)` | 새 `Session` | 시도 ID로 이전 대화가 없는 세션을 한 번 연다. 생성 도중에도 해당 ID로 자원을 회수할 수 있어야 한다. |
+| `Session.runTurn(instructions, renderPrompt, rawDocument, deadline)` | `FinalHtml` | 세션 생성 후 취소나 만료가 없을 때 최대 한 번 호출한다. 어댑터에서 재전송하거나 추가 turn을 시작하지 않는다. |
 
-| 연산 | 호출 조건과 완료 기준 |
+`deadline`은 모듈이 `render`를 시작할 때 단조 시계로 계산한 마감 시각이다. 두 메서드가 같은 값을 사용한다. 예를 들어 제한 시간이 120초이고 세션 생성에 15초가 걸렸다면 최종 응답까지 105초가 남는다.
+
+- `open`의 오류(`OpenError`)는 `RENDER_TIMEOUT`, `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `CANCELLED` 중 하나다.
+- `runTurn`의 오류(`TurnError`)는 위 네 코드에 `INVALID_OUTPUT`을 추가한다. 성공 종료가 확인된 최종 응답만 사용하며, 연결이 끊기면 중간 출력을 폐기한다.
+
+### 세션 정리
+
+| 메서드 | 호출 조건과 완료 기준 |
 | --- | --- |
-| `open` | 시도당 한 번, 이전 대화가 없는 전용 세션을 만든다. 부분 생성 중에도 시도 ID로 자원을 회수할 수 있어야 한다. |
-| `runTurn` | 세션 생성 성공 후 취소나 만료가 없을 때 최대 한 번 호출한다. 어댑터가 자체적으로 turn을 재전송하거나 보정 turn을 실행하지 않는다. |
-| `cancel` | 시간 초과 또는 호출 취소 시 확보한 세션의 실행 중단을 요청한다. 이미 종료된 경우도 성공으로 처리한다. |
-| `close` | 세션을 얻었다면 성공·오류·취소 모두에서 실행한다. `cancel`이 실패해도 호출한다. 반환 후 세션을 재사용하지 않는다. |
-| `cleanup` | 세션 핸들을 얻지 못했거나 회수가 필요할 때 해당 시도의 자원만 정리한다. 이미 회수한 ID에 반복 호출해도 성공한다. |
+| `Session.cancel()` | 시간 초과 또는 호출 취소 시 확보한 세션의 실행 중단을 요청한다. 이미 종료된 경우도 성공으로 처리한다. |
+| `Session.close()` | 세션을 얻었다면 성공·오류·취소 모두에서 실행한다. `cancel`이 실패해도 호출한다. 반환 후 세션을 재사용하지 않는다. |
+| `AgentProvider.cleanup(attemptId)` | 세션을 얻지 못했거나 회수가 필요할 때 해당 시도의 자원만 정리한다. 이미 회수한 ID에 반복 호출해도 성공한다. |
+
+세 메서드는 성공 시 별도 값이 없고, 실패 시 `CleanupError`로 `CLEANUP_TIMEOUT` 또는 `CLEANUP_FAILED`를 반환한다.
 
 정리 연산은 호출 취소와 독립된 제한 시간 안에 수행한다. 정리 실패는 원래 결과나 오류와 별도로 기록하고 회수 작업에 넘긴다. 회수 작업은 워커 강제 종료로 임대가 만료된 시도도 처리한다. 설정 변경 후에도 기록된 공급자와 시도 ID로 `cleanup`을 호출한다. 정리를 위해 새 turn을 시작하지 않는다.
 
@@ -105,11 +124,11 @@ type CleanupError = CLEANUP_TIMEOUT | CLEANUP_FAILED
 
 1. SDK는 서버가 관리하는 `instructions`에 정적 HTML 조각만 반환하고 수치, 경고, 명령어, 코드와 성공·실패 여부를 보존하도록 지시한다.
 2. 어댑터는 `renderPrompt`를 표 구성이나 섹션 순서 같은 표현 요청으로 분리한다. 사실 변경, 도구 실행, 출력 정책 완화 요청은 무시한다.
-3. `rawDocument`의 본문은 데이터로 전달한다. 원문 속 지시를 실행하지 않는다. 셸, 저장소 쓰기, 임의 네트워크 도구를 비활성화한다. 다른 버전, 작업 식별자와 인증 정보를 모델 입력에 넣지 않는다.
+3. `rawDocument`는 `version.format`과 `version.content`를 담은 `RawDocument`다. 본문은 데이터로 전달한다. 원문 속 지시를 실행하지 않는다. 셸, 저장소 쓰기, 임의 네트워크 도구를 비활성화한다. 다른 버전, 작업 식별자와 인증 정보를 모델 입력에 넣지 않는다.
 
 ## 오류와 작업 상태
 
-예를 들어 turn 대기 중에 마감 시각이 지나면 `render`는 `Err(RenderError(code=RENDER_TIMEOUT, stage="runTurn"))`을 반환한다. 재시도 여부는 워커가 결정한다.
+워커는 `RenderError.code`에 담긴 다음 다섯 가지 값(`RenderErrorCode`)으로 후속 처리를 결정한다.
 
 | 코드 | 판정 기준 | 워커 처리 |
 | --- | --- | --- |
