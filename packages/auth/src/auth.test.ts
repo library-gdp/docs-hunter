@@ -10,7 +10,6 @@ const cfg = {
   issuer: 'https://auth.example',
   web: 'https://docs.example',
   mcp: 'https://docs.example/mcp',
-  port: 4000,
 }
 const redirect = 'http://127.0.0.1:8912/callback'
 const clientId = 'https://client.example/app.json'

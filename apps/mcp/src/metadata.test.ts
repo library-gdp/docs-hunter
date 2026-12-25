@@ -13,7 +13,7 @@ import { createMcp } from './app'
 
 const cfg = {
   web: 'https://docs.example', issuer: 'https://auth.example',
-  mcp: 'https://docs.example/mcp', port: 4000,
+  mcp: 'https://docs.example/mcp',
 }
 const clientMetadataUrl = 'https://client.example/app.json'
 const redirectUrl = 'http://127.0.0.1:8912/callback'

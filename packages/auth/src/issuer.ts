@@ -7,7 +7,11 @@ import { client, register } from './clients'
 import { cookie, esc, page, secureHeaders } from './browser'
 import { type Grant, tokens } from './tokens'
 
-export { database } from './common'
+export async function expireAuthRecords(db: Pool) {
+  for (const table of ['auth_flows', 'auth_codes', 'auth_logins'])
+    await db.query(`delete from ${table} where expires<=now()`)
+  await db.query('delete from auth_throttle where until_at<=now()')
+}
 
 export function issuer(db: Pool, cfg: Config) {
   const api = tokens(db, cfg)

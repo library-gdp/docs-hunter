@@ -5,8 +5,6 @@
 !packages/*/package.json
 !packages/*/src/**
 !packages/*/migrations/**
-!apps/auth-server/package.json
-!apps/auth-server/src/**
 !apps/worker/package.json
 !apps/worker/src/**
 !apps/worker/migrations/**

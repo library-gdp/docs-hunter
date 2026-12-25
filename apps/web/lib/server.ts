@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { createAuth, loadConfig } from '@hunter/auth'
+import { expireAuthRecords, issuer } from '@hunter/auth/issuer'
 import { DocumentService } from '@hunter/data'
 import { Pool } from 'pg'
 import { parse } from 'yaml'
@@ -14,7 +15,17 @@ function createServer() {
     .parse(parse(readFileSync(process.env.CONFIG_PATH ?? 'docs-hunter.yaml', 'utf8')).web?.poll_ms)
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL required')
   const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+  const oauth = issuer(pool, config)
+  const issuerHost = new URL(config.issuer).host
+  setInterval(() => {
+    expireAuthRecords(pool).catch(() => console.error('AUTH_CLEANUP_FAILED'))
+  }, 60_000).unref()
+
   return {
+    oauth: (request: Request) =>
+      request.headers.get('host')?.toLowerCase() === issuerHost
+        ? oauth.fetch(request)
+        : new Response(null, { status: 404 }),
     auth: createAuth(config, pool),
     data: new DocumentService(pool, config.web),
     pollMs,

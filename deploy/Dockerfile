@@ -7,7 +7,6 @@ COPY packages/renderer/package.json packages/renderer/
 COPY apps/codex/package.json apps/codex/
 COPY packages/auth/package.json packages/auth/
 COPY packages/data/package.json packages/data/
-COPY apps/auth-server/package.json apps/auth-server/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
 COPY apps/mcp/package.json apps/mcp/
@@ -35,7 +34,6 @@ FROM base AS app
 ENV NODE_ENV=production
 RUN --mount=type=cache,target=/pnpm pnpm --filter '!@hunter/codex' install --prod --frozen-lockfile --store-dir /pnpm
 COPY packages packages
-COPY apps/auth-server apps/auth-server
 COPY apps/worker apps/worker
 COPY apps/mcp apps/mcp
 COPY apps/web/next.config.mjs apps/web/

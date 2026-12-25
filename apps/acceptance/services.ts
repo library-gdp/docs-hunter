@@ -47,7 +47,7 @@ function proxy(tls: ReturnType<typeof certificate>, auth: boolean) {
     const target = request(
       {
         hostname: '127.0.0.1',
-        port: process.env.E2E_EXTERNAL === '1' ? 8870 : auth ? 4000 : mcp ? 4001 : 3000,
+        port: process.env.E2E_EXTERNAL === '1' ? 8870 : !auth && mcp ? 4001 : 3000,
         method: req.method,
         path: req.url,
         headers: { ...req.headers, 'x-forwarded-proto': 'https' },
@@ -77,10 +77,13 @@ export const test = base.extend<{ startWorker: () => void }>({
       for (const url of [
         web,
         web + '/.well-known/oauth-protected-resource/mcp',
-        issuer + '/.well-known/oauth-authorization-server',
       ]) {
         await expect.poll(async () => (await fetch(url)).status, { message: url }).toBe(200)
       }
+      const discovery = await fetch(issuer + '/.well-known/oauth-authorization-server')
+      expect(discovery.status).toBe(200)
+      expect(await discovery.json()).toMatchObject({ issuer })
+      expect((await fetch(web + '/authorize')).status).toBe(404)
       await use(() => {
         if (process.env.E2E_EXTERNAL === '1') {
           if (!process.env.E2E_WORKER_START) throw new Error('E2E_WORKER_START required')

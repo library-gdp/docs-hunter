@@ -35,25 +35,6 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  apps/auth-server:
-    dependencies:
-      '@hono/node-server':
-        specifier: 2.2.0
-        version: 2.2.0(hono@5.0.5)
-      '@hunter/auth':
-        specifier: workspace:*
-        version: link:../../packages/auth
-      tsx:
-        specifier: 4.23.16
-        version: 4.23.16
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.5
-        version: 24.19.5
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-
   apps/codex:
     dependencies:
       '@hunter/renderer':

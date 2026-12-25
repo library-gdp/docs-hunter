@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 const { parse } = createRequire(new URL('./packages/auth/package.json', import.meta.url))('yaml')
 const { auth, mcp } = parse(readFileSync(process.env.CONFIG_PATH, 'utf8'))
 const issuer = new URL(auth.issuer).host
+const issuerPaths = new Set(['/.well-known/oauth-authorization-server', '/authorize', '/register', '/token'])
 const resource = new URL(auth.mcp)
 const metadata = '/.well-known/oauth-protected-resource' + resource.pathname
 const endpoint = { hostname: '127.0.0.1', port: 8870 }
@@ -26,8 +27,11 @@ if (process.argv[2] === '--check') {
 } else {
   createServer((req, res) => {
     const path = req.url.split('?')[0]
-    const port = req.headers.host?.toLowerCase() === issuer ? auth.port
-      : path === resource.pathname || path === metadata ? mcp.port : 3000
+    if (req.headers.host?.toLowerCase() === issuer && !issuerPaths.has(path)) {
+      res.writeHead(404).end()
+      return
+    }
+    const port = path === resource.pathname || path === metadata ? mcp.port : 3000
     const upstream = request({
       hostname: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers,
     }, response => {
