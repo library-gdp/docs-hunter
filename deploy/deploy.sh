@@ -8,10 +8,13 @@ if [[ ${1:-} == --jenkins ]]; then
   smoke_file=$PWD/smoke.env
   IFS= read -r database_url
   IFS= read -r payload
-  [[ $database_url == postgresql://?* && -n $payload ]]
-  if [[ ${RECOVERY:?} != bootstrap ]]; then
-    [[ -s $smoke_file ]]
-  fi
+  [[ $database_url == postgresql://?* ]]
+  case "${RECOVERY:?}:$2" in
+    bootstrap:false) [[ -n $payload ]] ;;
+    compatible:true) [[ -n $payload && -s $smoke_file ]] ;;
+    compatible:false) [[ -z $payload ]] ;;
+    *) echo "Invalid Jenkins deployment mode" >&2; exit 1 ;;
+  esac
 elif [[ ${1:-} == --database-stdin ]]; then
   IFS= read -r database_url
   [[ $database_url == postgresql://?* ]]
@@ -143,8 +146,10 @@ if [[ ${1:-} == --jenkins ]]; then
   if [[ $RECOVERY == bootstrap ]]; then
     printf '%s\n' "$payload" | compose "$candidate" exec -T -w /srv/apps/mcp app node --import tsx src/bootstrap.ts
     echo "Initial account and project ready. Skipping production smoke test."
-  else
+  elif [[ $2 == true ]]; then
     SMOKE_TOKEN="$payload" timeout 480 node --env-file="$smoke_file" "$candidate/smoke.mjs"
+  else
+    echo "Skipping production smoke test (SMOKE_TEST=false)."
   fi
 else
   if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then
