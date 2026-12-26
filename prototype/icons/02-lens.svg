@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
-  <title>문서 돋보기</title>
-  <rect width="64" height="64" rx="18" fill="#222732"/>
-  <path d="M13 14q0-5 5-5h17l12 12v28H13Z"/>
-  <path fill="#ffb397" d="M35 9v12h12Z"/>
-  <circle cx="35" cy="36" r="15" fill="#222732"/>
-  <path stroke="#ec552b" stroke-width="8" stroke-linecap="round" d="m43 44 10 10"/>
-  <circle cx="35" cy="36" r="10" fill="none" stroke="#ff693a" stroke-width="6"/>
-</svg>

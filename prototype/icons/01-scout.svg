@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
-  <title>문서 정찰꾼</title>
-  <rect width="64" height="64" rx="18" fill="#ec552b"/>
-  <path d="M10 12 32 23 54 12 50 39 32 54 14 39Z"/>
-  <path fill="#ffb397" d="M10 12 32 23 54 12 32 38Z"/>
-  <path fill="#222732" d="M18 29q9 0 10 8-9 0-10-8m28 0q-9 0-10 8 9 0 10-8M26 44h12l-6 6Z"/>
-</svg>

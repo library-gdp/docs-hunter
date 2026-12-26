@@ -232,16 +232,7 @@ export default function Viewer() {
       <aside>
         <div id="explorer">
           <header>
-            <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
-              <rect width="32" height="32" rx="9" fill="#ec552b" />
-              <path
-                d="M7 10l9-5 9 5-9 5zM7 16l9 5 9-5M7 22l9 5 9-5"
-                fill="none"
-                stroke="white"
-                strokeWidth="2.3"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <img src="/icon.svg" width="30" height="30" alt="" />
             docs-hunter
           </header>
           <ProjectPicker projects={projects} selected={selected} csrf={csrf}

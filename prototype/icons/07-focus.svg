@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
-  <title>문서 포착</title>
-  <rect width="64" height="64" rx="18" fill="#ec552b"/>
-  <path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M11 22V12h10m22 0h10v10m0 20v10H43m-22 0H11V42"/>
-  <path d="M21 18h14l8 8v20H21Z"/>
-  <path fill="#222732" d="M35 18v8h8ZM25 31h14v4H25Zm0 7h10v4H25Z"/>
-</svg>

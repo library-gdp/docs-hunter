@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
-  <title>밤의 사서</title>
-  <rect width="64" height="64" rx="18" fill="#222732"/>
-  <path fill="#ff693a" d="m10 11 22 9 22-9v20q0 17-22 24-22-7-22-24Z"/>
-  <path d="M10 20q13-3 22 7 9-10 22-7v10q0 12-14 12l-8-5-8 5q-14 0-14-12Z"/>
-  <circle cx="22" cy="31" r="6" fill="#222732"/>
-  <circle cx="42" cy="31" r="6" fill="#222732"/>
-  <path fill="#222732" d="M27 39h10l-5 7Z"/>
-</svg>
