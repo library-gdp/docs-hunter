@@ -2,6 +2,7 @@
 
 원격에서 문서 원문과 버전을 접수하고 별도 워커가 HTML을 생성한다.
 [설계 문서](docs/AGENTS.md)와 [화면 초안](prototype/index.html)에서 전체 흐름을 볼 수 있다.
+원격 MCP를 에이전트에 연결하려면 [Codex, Claude Code, OpenCode 설정 안내](client-setup/SETUP.md)를 참고한다.
 
 실행 앱은 `apps/`에, 공통 라이브러리는 `packages/`에 둔다.
 [웹 앱](apps/web)이 [공통 인증 라이브러리](packages/auth)를 사용해 Web과 MCP의 OAuth 요청을 처리한다.
