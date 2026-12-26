@@ -1,0 +1,29 @@
+#!/bin/sh
+# The single Jenkins executor shares its Docker daemon with production.
+set -eu
+: "${CONTAINER_REGISTRY:?}" "${CONTAINER_REPOSITORY:?}"
+repo="$CONTAINER_REGISTRY/$CONTAINER_REPOSITORY"
+# Docker lists Docker Hub repositories without the default registry.
+repo=${repo#docker.io/}
+
+images=$(docker image ls --no-trunc --format '{{.Repository}} {{.Tag}} {{.ID}}')
+containers=$(docker container ls -aq)
+used=
+if [ -n "$containers" ]; then
+  # Include stopped containers and resolve digest references to image IDs.
+  used=$(docker container inspect --format '{{.Image}}' $containers)
+fi
+
+status=0
+while read -r name tag id; do
+  case "$name" in
+    docs-hunter-ci-app|docs-hunter-ci-codex|"$repo-app"|"$repo-codex") ;;
+    *) continue ;;
+  esac
+  printf '%s\n' "$tag" | grep -Eq '^[a-f0-9]{40}-[0-9]+$' || continue
+  if printf '%s\n' "$used" | grep -Fxq "$id"; then continue; fi
+  docker image rm "$name:$tag" </dev/null || status=1
+done <<EOF
+$images
+EOF
+exit "$status"

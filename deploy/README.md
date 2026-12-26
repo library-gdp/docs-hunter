@@ -12,7 +12,7 @@
 - 운영 애플리케이션을 실행할 Linux Agent 한 대에만 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
 - 전역 노드 `docker-host`에서 체크아웃한 뒤 각 단계의 Docker Agent가 `reuseNode true`로 같은 작업 공간과 Docker 데몬을 사용한다. 별도 CI 이미지 빌드는 필요 없다. 노드에서 Docker Hub와 Microsoft Container Registry에 접근할 수 있어야 한다.
 - Prepare는 `docker:29-cli`에서 Docker CLI와 Compose를 작업 공간의 `.ci-home`에 복사한다. Verify는 Node 공식 이미지에서 루트 `package.json`의 pnpm 버전을 설치하고 검증한다. Images와 Publish는 `docker:29-cli`에서 [앱과 Codex 이미지](Dockerfile)를 빌드하고 게시한다.
-- Mock acceptance는 Playwright 공식 이미지에서 실행한다. Node 버전을 통일하기 위해 Verify에서 복사한 Node 실행 파일과 설치된 의존성을 사용하며, 서비스는 Images에서 빌드한 로컬 이미지로 실행한다. `apps/acceptance/package.json`의 `@playwright/test` 버전을 변경할 때 [Jenkinsfile](../Jenkinsfile)의 Playwright 이미지 태그도 맞춘다. 파이프라인 종료 시 작업 공간을 정리한다.
+- Mock acceptance는 Playwright 공식 이미지에서 실행한다. Node 버전을 통일하기 위해 Verify에서 복사한 Node 실행 파일과 설치된 의존성을 사용하며, 서비스는 Images에서 빌드한 로컬 이미지로 실행한다. `apps/acceptance/package.json`의 `@playwright/test` 버전을 변경할 때 [Jenkinsfile](../Jenkinsfile)의 Playwright 이미지 태그도 맞춘다. 파이프라인 종료 시 [미사용 CI 이미지 태그와 작업 공간을 정리한다](../docs/jenkins-pipeline.md#실패와-종료-처리). 같은 호스트의 다른 작업에서 이 파이프라인의 이미지 이름과 빌드 태그 형식을 함께 사용하지 않는다.
 - Compose가 작업 공간의 테스트 설정을 마운트하므로 Agent와 Docker 호스트에서 작업 공간의 절대 경로가 같아야 한다. CI는 호스트 네트워크로 루프백의 PostgreSQL과 서비스에 접속한다. [테스트 포트](../apps/acceptance/README.md)를 비우고 호스트당 실행 슬롯을 하나로 제한한다.
 
 ### 2. Folder 생성과 환경 변수 등록

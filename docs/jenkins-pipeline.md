@@ -77,4 +77,6 @@ Publish 성공 직후 승인 없이 [production.sh](../deploy/production.sh)를 
 
 단계가 실패하면 후속 단계는 실행되지 않는다. `disableConcurrentBuilds()`는 같은 Jenkins 작업의 동시 실행을 막고, `disableRestartFromStage()`는 중간 단계부터 다시 시작하는 기능을 끈다. 실패 원인을 해결한 뒤 새 빌드를 시작하면 Prepare부터 다시 실행한다.
 
-성공 여부와 관계없이 `post`의 `cleanup`에서 `deleteDir()`가 작업 공간과 `.ci-home`을 삭제한다. Jenkins에 이미 보관된 산출물과 호스트 Docker 데몬의 이미지 및 빌드 캐시는 이 정리 대상에 포함되지 않는다.
+Verify에서 태그를 설정한 뒤에는 빌드 성공 여부와 관계없이 `post`의 `cleanup`에서 호스트의 [cleanup-images.sh](../deploy/cleanup-images.sh)를 실행한다. 이 작업이 단독으로 사용하는 `docs-hunter-ci-app`, `docs-hunter-ci-codex`와 게시용 두 저장소에서 `<커밋 SHA 40자리>-<빌드 번호>` 형식의 로컬 태그를 정리한다. 이전 빌드와 게시 도중 실패한 빌드도 포함한다.
+
+실행 중이거나 중지된 컨테이너가 참조하는 이미지 ID는 건너뛴다. 다음 배포에서 컨테이너를 교체하면 이전 이미지도 정리 대상이 된다. 태그를 강제로 삭제하지 않으며 레지스트리, Jenkins 산출물, 빌드 캐시는 유지한다. 이미지나 컨테이너 목록을 조회하지 못하면 삭제를 시작하지 않는다. 정리 스크립트가 실패하면 경고를 남기고, `deleteDir()`로 작업 공간과 `.ci-home`을 삭제한다.
