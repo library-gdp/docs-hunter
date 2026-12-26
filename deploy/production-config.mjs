@@ -23,12 +23,8 @@ check(/^\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(CODEX_HOME) &&
 for (const [name, value] of Object.entries({ CODEX_UID, CODEX_GID })) {
   check(/^[1-9]\d*$/.test(value) && Number(value) <= 2147483647, name)
 }
-check(SMOKE_PROJECT?.trim() && !/['\\\x00-\x1f]/.test(SMOKE_PROJECT), 'SMOKE_PROJECT')
-check(SMOKE_TOKEN && !/[^\x21-\x7e]/.test(SMOKE_TOKEN), 'SMOKE_TOKEN')
-
 const config = parse(readFileSync('docs-hunter.yaml', 'utf8'))
 config.auth.web = httpsOrigin('WEB_URL')
-const smokeUrl = config.auth.web + '/mcp'
 
 const dir = process.argv[2]
 writeFileSync(dir + '/docs-hunter.yaml', stringify(config))
@@ -36,6 +32,10 @@ writeFileSync(dir + '/production.env', `CODEX_HOME=${CODEX_HOME}
 CODEX_UID=${CODEX_UID}
 CODEX_GID=${CODEX_GID}
 `)
-writeFileSync(dir + '/smoke.env', `SMOKE_MCP_URL='${smokeUrl}'
+if (process.env.BOOTSTRAP !== 'true') {
+  check(SMOKE_PROJECT?.trim() && !/['\\\x00-\x1f]/.test(SMOKE_PROJECT), 'SMOKE_PROJECT')
+  check(SMOKE_TOKEN && !/[^\x21-\x7e]/.test(SMOKE_TOKEN), 'SMOKE_TOKEN')
+  writeFileSync(dir + '/smoke.env', `SMOKE_MCP_URL='${config.auth.web}/mcp'
 SMOKE_PROJECT='${SMOKE_PROJECT}'
 `)
+}
