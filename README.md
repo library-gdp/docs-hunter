@@ -1,6 +1,6 @@
 # docs-hunter
 
-원격에서 문서 원문과 버전을 접수하고 별도 워커가 HTML을 생성한다.
+원격에서 문서 원문과 버전을 접수하고 워커가 배정한 Codex 세션이 문서별 HTML을 게시한다.
 [설계 문서](docs/AGENTS.md)와 [화면 초안](prototype/index.html)에서 전체 흐름을 볼 수 있다.
 원격 MCP를 에이전트에 연결하려면 [Codex, Claude Code, OpenCode 설정 안내](client-setup/SETUP.md)를 참고한다.
 
@@ -16,6 +16,8 @@ Node.js 24.20.0, pnpm 10.34.10, PostgreSQL 17을 사용한다. 빈 개발 DB의 
 ```bash
 corepack enable pnpm
 export CONFIG_PATH="$PWD/docs-hunter.yaml"
+export DOCUMENT_ROOT="$HOME/.local/share/docs-hunter/documents"
+mkdir -p "$DOCUMENT_ROOT"
 pnpm install --frozen-lockfile
 pnpm migrate
 pnpm typecheck
@@ -35,6 +37,8 @@ pnpm test
 
 Linux에서 전용 비루트 계정의 PATH에 네이티브 Codex CLI 0.180.0을 두고 전용 `CODEX_HOME`에서
 ChatGPT로 로그인한다. 해당 계정으로 `pnpm --filter @hunter/codex start`를 실행한다.
+렌더링 세션은 [apps/codex/agents/](apps/codex/agents/)를 프로젝트 루트로 쓴다. Codex 이미지에는
+[하네스 디렉터리 전체](docs/codex-container.md#이미지와-하네스)가 숨김 파일까지 그대로 들어간다.
 별도 터미널에서 `CODEX_GATEWAY_URL=http://127.0.0.1:8080 pnpm --filter @hunter/worker start`로
 워커를 시작한다. 워커 설정을 바꾸면 재시작한다.
 설계에서 미정인 본문 상한과 웹 상태 조회 주기는 각각 1 MiB와 3초를 기본값으로 둔다.
@@ -71,16 +75,18 @@ Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기�
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
 
-운영 Compose는 앱, 워커, Codex 세 컨테이너를 실행한다. 앱과 워커는 기존 외부 Docker 네트워크 `docs-hunter-net`을 통해 독립 PostgreSQL 컨테이너에 연결한다.
+운영 Compose는 앱, 워커, Codex 세 컨테이너를 실행한다. 세 컨테이너는 기존 외부 Docker 네트워크 `docs-hunter-net`을 통해 독립 PostgreSQL 컨테이너에 연결한다.
 서비스 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
 `app`은 문서 도메인의 `/mcp`와 `/.well-known/oauth-protected-resource/mcp`를 MCP로 보낸다.
 웹은 같은 도메인에서 문서 화면과 API, OAuth 메타데이터, 인가, 등록, 토큰 요청을 처리한다. 다른 Host는 404로 거절한다.
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
-Codex의 모델·인증 통신용 네트워크에는 다른 서비스를 연결하지 않는다. 신뢰하는 단일 호스트에서만 사용한다.
+게이트웨이는 공유 DB 네트워크에서도 접근할 수 있으므로 신뢰하는 단일 호스트와 네트워크에서만 사용한다.
+세 컨테이너가 같은 `documents` 볼륨을 `/var/lib/documents`에 마운트한다. 운영 DB와 함께 백업한다.
+**기존 DB에 원문이 있는 설치는 [볼륨 전환 절차](deploy/README.md#문서-볼륨으로-첫-전환)를 먼저 확인한다.**
 
 Jenkins 배포에서는 [Folder Properties와 DB 자격 증명](deploy/README.md#5-운영-자격-증명)으로 접속 문자열을 자동 생성한다.
 수동 배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`)와 `DATABASE_URL`을 설정한다.
-PostgreSQL에 전용 데이터베이스와 마이그레이션 권한이 있는 계정을 준비한다. 주소는 앱과 워커 컨테이너에서
+PostgreSQL에 전용 데이터베이스와 마이그레이션 권한이 있는 계정을 준비한다. 주소는 세 컨테이너에서
 접속할 수 있어야 한다. 컨테이너의 `localhost`는 컨테이너 자신을 가리킨다. 암호의 특수 문자는 URL 인코딩한다.
 
 ```dotenv

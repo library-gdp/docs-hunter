@@ -1,0 +1,8 @@
+[agents]
+enabled = true
+
+[mcp_servers.documents]
+command = "node"
+args = ["--import", "tsx", "mcp/documents.ts"]
+env_vars = ["HUNTER_SESSION"]
+required = true

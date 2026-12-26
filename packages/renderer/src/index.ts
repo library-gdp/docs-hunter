@@ -177,28 +177,26 @@ export function createRenderer(
 }
 
 
-export const attemptId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
-const field = (limit: number) => z.string().min(1).refine(
-  value => value.isWellFormed() && !value.includes("\0") && Buffer.byteLength(value) <= limit,
-);
-// JSON escapes can occupy six bytes per input byte.
-export const transportLimit = 7 * 1024 * 1024;
+export * from "./html";
+export * from "./publication";
+
+export const batchLimit = 10;
+export const hourMs = 3_600_000;
 export const renderRequest = z.strictObject({
-  attemptId,
-  remainingTimeoutMs: z.int().positive(),
-  rawDocument: z.strictObject({
-    format: z.enum(["markdown", "text"]),
-    content: field(1048576),
-  }),
-  renderPrompt: field(4096).refine(value => !!value.trim()).optional(),
+  documents: z.array(z.strictObject({
+    id: z.uuid(),
+    rawRef: z.string().min(1).max(2500),
+  })).min(1).max(batchLimit).refine(items => new Set(items.map(i => i.id)).size === items.length),
+  maxAttempts: z.int32().positive(),
+  timeoutMs: z.int().positive().max(hourMs),
 });
-export const turnResult = z.union([
-  z.strictObject({ html: z.string() }),
-  z.strictObject({
-    code: z.enum(["RENDER_TIMEOUT", "PROVIDER_UNAVAILABLE", "PROVIDER_REJECTED", "CANCELLED", "INVALID_OUTPUT"]),
-    stage: z.enum(["open", "runTurn"]),
-  }),
-]);
+export type Batch = z.infer<typeof renderRequest>;
+export interface Dispatcher {
+  name: string;
+  ready(): Promise<boolean>;
+  dispatch(batch: Batch): Promise<void | "busy">;
+  cleanup(id: string): Promise<void | CleanupError>;
+}
 export const cleanupResult = z.strictObject({
   cleanupError: z.enum(["CLEANUP_TIMEOUT", "CLEANUP_FAILED"]).optional(),
 });

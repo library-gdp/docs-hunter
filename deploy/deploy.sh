@@ -36,6 +36,10 @@ case ${RECOVERY:?} in
       echo 'Previous Compose manages PostgreSQL. Manual cutover required. See deploy/README.md.' >&2
       exit 1
     fi
+    if ! grep -Fq 'DOCUMENT_ROOT:' "$previous/compose.yaml"; then
+      echo 'Previous app requires DB body columns. Manual volume cutover required. See deploy/README.md.' >&2
+      exit 1
+    fi
     ;;
   *) echo 'Schema compatibility unverified. Stop for manual recovery planning.' >&2; exit 1 ;;
 esac

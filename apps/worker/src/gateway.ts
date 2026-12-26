@@ -1,8 +1,7 @@
 import { request, type IncomingMessage } from "node:http";
-import { createInterface } from "node:readline";
-import { cleanupResult, turnResult, type AgentProvider, type CleanupError } from "@hunter/renderer";
+import { cleanupResult, type Dispatcher, type CleanupError } from "@hunter/renderer";
 
-export function createGatewayProvider(base = process.env.CODEX_GATEWAY_URL): AgentProvider {
+export function createGatewayProvider(base = process.env.CODEX_GATEWAY_URL): Dispatcher {
   if (!base || new URL(base).protocol !== "http:") throw Error("CODEX_GATEWAY_URL required");
   // A fresh socket resolves the Compose service name again after replacement.
   function send(method: string, path: string, signal: AbortSignal, body?: string) {
@@ -34,6 +33,9 @@ export function createGatewayProvider(base = process.env.CODEX_GATEWAY_URL): Age
     name: "codex",
     cleanup,
     async ready() {
+      const capacity = await send("GET", "/capacity", AbortSignal.timeout(3000));
+      capacity.resume();
+      if (capacity.statusCode !== 200) return false;
       if (performance.now() < nextCheck) return healthy;
       try {
         const res = await send("GET", "/readyz", AbortSignal.timeout(6000));
@@ -45,53 +47,14 @@ export function createGatewayProvider(base = process.env.CODEX_GATEWAY_URL): Age
       nextCheck = performance.now() + (healthy ? 5000 : 2000);
       return healthy;
     },
-    async open(id) {
-      let lines: AsyncIterator<string> | undefined;
-      let response: IncomingMessage | undefined;
-      let received = false;
-      let deletion: Promise<void | CleanupError> | undefined;
-      function cancel() {
-        response?.destroy();
-        return deletion ??= cleanup(id);
+    async dispatch(batch) {
+      const res = await send("POST", "/v1/renders", AbortSignal.timeout(10000), JSON.stringify(batch));
+      res.resume();
+      if (res.statusCode !== 202) {
+        nextCheck = 0;
+        if (res.statusCode === 503) return "busy";
+        throw Error("Dispatch failed");
       }
-      return {
-        async runTurn(_, renderPrompt, rawDocument, deadline) {
-          try {
-            response = await send("POST", "/v1/renders", deadline.signal, JSON.stringify({
-              attemptId: id, rawDocument, renderPrompt,
-              remainingTimeoutMs: Math.max(1, Math.floor(deadline.at - performance.now())),
-            }));
-            if (response.statusCode === 400) return { code: "PROVIDER_REJECTED", stage: "open" };
-            if (response.statusCode !== 200) throw Error();
-            lines = createInterface({ input: response })[Symbol.asyncIterator]();
-            const result = turnResult.parse(JSON.parse((await lines.next()).value));
-            received = true;
-            if ("code" in result && result.code === "PROVIDER_UNAVAILABLE") nextCheck = 0;
-            return result;
-          } catch {
-            nextCheck = 0;
-            lines = undefined;
-            return { code: "PROVIDER_UNAVAILABLE" };
-          }
-        },
-        async cancel() {
-          // A terminal result (including a remote timeout) already starts cleanup.
-          if (!received) return cancel();
-        },
-        async close() {
-          if (deletion || !lines) return cancel();
-          const timer = setTimeout(() => response?.destroy(), 3000);
-          try {
-            return cleanupResult.parse(JSON.parse((await lines.next()).value)).cleanupError;
-          } catch {
-            nextCheck = 0;
-            return cancel();
-          } finally {
-            clearTimeout(timer);
-            response?.destroy();
-          }
-        },
-      };
     },
   };
 }

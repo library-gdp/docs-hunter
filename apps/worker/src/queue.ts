@@ -3,13 +3,16 @@ import {
   type AgentProvider,
   type Renderer,
   type Attempt,
-  type RenderVersion,
+  type Dispatcher, batchLimit, publish, hourMs,
   boundedCleanup,
 } from "./agent";
-import { validateHtml } from "./html";
+import { readDocument, reference, type Location } from "@hunter/data/files";
 
-type Claim = Attempt & RenderVersion & { waitMs: number };
-const leaseMs = 30000;
+type Claim = Attempt & Location & {
+  waitMs: number;
+  format: "markdown" | "text";
+  renderPrompt: string | null;
+};
 
 // Only run with the worker stopped. Keep attempt numbers unique for stale-result fencing.
 export async function requeueInterrupted(db: Pool) {
@@ -29,16 +32,29 @@ export async function requeueInterrupted(db: Pool) {
 export class Queue {
   constructor(
     private readonly db: Pool,
-    private readonly maxAttempts: number,
+    readonly maxAttempts: number,
+    readonly timeoutMs = hourMs,
   ) {}
 
   async claim(provider: string): Promise<Claim | undefined> {
+    return (await this.claimBatch(provider, 1))[0];
+  }
+
+  async claimBatch(provider: string, limit = batchLimit) {
     // The attempt record and lease are visible together before open() can run.
     const { rows } = await this.db.query<Claim>(
       `
       WITH next AS (
-        SELECT id FROM jobs WHERE status='queued' AND available_at<=now()
-        ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+        SELECT j.id FROM jobs j JOIN versions v ON v.id=j.version_id
+        JOIN documents d ON d.id=v.document_id
+        WHERE j.status='queued' AND j.available_at<=now()
+        AND d.project_id=(
+          SELECT d0.project_id FROM jobs j0 JOIN versions v0 ON v0.id=j0.version_id
+          JOIN documents d0 ON d0.id=v0.document_id
+          WHERE j0.status='queued' AND j0.available_at<=now()
+          ORDER BY j0.available_at,j0.id LIMIT 1
+        )
+        ORDER BY j.available_at,j.id LIMIT $3 FOR UPDATE OF j SKIP LOCKED
       ), claimed AS (
         UPDATE jobs j SET status='rendering', attempt=attempt+1,
           lease_until=clock_timestamp()+$2*interval '1 millisecond'
@@ -48,24 +64,33 @@ export class Queue {
         SELECT id,attempt,$1 FROM claimed RETURNING *
       )
       SELECT a.id,a.job_id AS "jobId",a.number,a.provider,
-        v.format,v.content,v.render_prompt AS "renderPrompt",
+        d.project_id,d.kind,v.directory_path,v.id version_id,v.format,v.render_prompt AS "renderPrompt",
         EXTRACT(EPOCH FROM clock_timestamp()-v.received_at)::float8*1000 AS "waitMs"
       FROM attempt a JOIN claimed j ON j.id=a.job_id JOIN versions v ON v.id=j.version_id
+      JOIN documents d ON d.id=v.document_id
     `,
-      [provider, leaseMs],
+      [provider, this.timeoutMs, Math.min(limit, batchLimit)],
     );
-    return rows[0];
+    return rows;
   }
 
-  async renew(a: Attempt) {
-    const result = await this.db.query(
-      `
-      UPDATE jobs SET lease_until=clock_timestamp()+$3*interval '1 millisecond'
-      WHERE id=$1 AND attempt=$2 AND status='rendering' AND lease_until>clock_timestamp()
-    `,
-      [a.jobId, a.number, leaseMs],
-    );
-    return result.rowCount === 1;
+  async dispatch(adapter: Dispatcher) {
+    const claims = await this.claimBatch(adapter.name);
+    if (!claims.length) return false;
+    // An ambiguous HTTP failure may already have started a session.
+    // Leave the lease intact so a lost acknowledgement cannot duplicate it.
+    const response = await adapter.dispatch({
+      documents: claims.map(row => ({ id: row.id, rawRef: reference(row) })),
+      maxAttempts: this.maxAttempts,
+      timeoutMs: this.timeoutMs,
+    });
+    if (response === "busy") {
+      // Another worker may have taken the last slot after the capacity probe.
+      for (const claim of claims)
+        await this.finish(claim, { code: "PROVIDER_UNAVAILABLE", stage: "open" });
+      return false;
+    }
+    return true;
   }
 
   async finish(a: Attempt, result: Awaited<ReturnType<Renderer["render"]>>) {
@@ -77,31 +102,7 @@ export class Queue {
         [a.id, result.cleanupError],
       );
     }
-    if ("code" in result && result.code === "CANCELLED") return false;
-    const html = "html" in result ? validateHtml(result.html) : null;
-    const code = "code" in result ? result.code : html ? null : "UNSAFE_HTML";
-    const retryable = code === "RENDER_TIMEOUT" || code === "PROVIDER_UNAVAILABLE";
-    const { rowCount } = await this.db.query(
-      `
-      WITH changed AS (
-        UPDATE jobs SET status=CASE
-            WHEN $5::text IS NOT NULL THEN 'ready'
-            WHEN $3 AND attempt-deploy_interruptions<$6 THEN 'queued'
-            ELSE 'failed' END,
-          lease_until=NULL,
-          error_code=CASE WHEN $3 AND attempt-deploy_interruptions<$6 THEN NULL ELSE $4 END,
-          available_at=clock_timestamp()+interval '2 seconds'
-        WHERE id=$1 AND attempt=$2 AND status='rendering' AND lease_until>clock_timestamp()
-        RETURNING version_id
-      ), published AS (
-        UPDATE versions SET html=$5 FROM changed
-        WHERE versions.id=changed.version_id AND $5::text IS NOT NULL
-      ) SELECT version_id FROM changed
-    `,
-      [a.jobId, a.number, retryable, code, html, this.maxAttempts],
-    );
-    if (rowCount) report(a, { code });
-    return rowCount === 1;
+    return publish(this.db, a.id, result, this.maxAttempts);
   }
 
   async recover() {
@@ -173,39 +174,16 @@ export async function processOne(
 ) {
   const claim = await queue.claim(provider);
   if (!claim) return false;
-  const { id, jobId, number, format, content, renderPrompt, waitMs } = claim;
+  const { id, jobId, number, format, renderPrompt, waitMs } = claim;
   const attempt = { id, jobId, number, provider };
   const version = {
     format,
-    content,
+    content: await readDocument(reference(claim)),
     ...(renderPrompt == null ? {} : { renderPrompt }),
   };
-  const lost = new AbortController();
-  const stop = signal ? AbortSignal.any([lost.signal, signal]) : lost.signal;
-  const heartbeat = setInterval(async () => {
-    try {
-      if (!(await queue.renew(attempt))) lost.abort();
-    } catch {
-      lost.abort();
-    }
-  }, leaseMs / 3);
   const started = performance.now();
-  try {
-    const result = await renderer.render(attempt, version, stop);
-    report(attempt, { waitMs, renderMs: performance.now() - started });
-    if (result.cleanupError) report(attempt, { code: result.cleanupError });
-    await queue.finish(
-      attempt,
-      stop.aborted
-        ? {
-            code: "CANCELLED",
-            stage: "runTurn",
-            cleanupError: result.cleanupError,
-          }
-        : result,
-    );
-  } finally {
-    clearInterval(heartbeat);
-  }
+  const result = await renderer.render(attempt, version, signal);
+  report(attempt, { waitMs, renderMs: performance.now() - started });
+  await queue.finish(attempt, result);
   return true;
 }
