@@ -1,11 +1,10 @@
 import { access, constants, mkdtemp, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Codex } from "@openai/codex-sdk";
 import { Pool } from "pg";
 import { boundedCleanup, currentAttempt, publish, type ActiveDocument } from "@hunter/renderer";
 import { documentRoot, reference } from "@hunter/data/files";
-import { cleanupCodex, startThread, serverCodex } from "./codex";
+import { cleanupCodex, runBatch, serverCodex } from "./codex";
 import { gateway } from "./server";
 
 if (!process.getuid?.() || !process.getgid?.() || !process.env.CODEX_HOME)
@@ -46,10 +45,7 @@ const { server, shutdown } = gateway({
       const runtime = await serverCodex();
       const remaining = Math.floor(deadline - performance.now());
       if (remaining <= 0 || signal.aborted) return;
-      const thread = startThread(runtime, options => new Codex(options), batch.documents[0].id, batch);
-      await thread.run(JSON.stringify({ indices: batch.documents.map((_, i) => i) }), {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(remaining)]),
-      });
+      await runBatch(runtime, batch, AbortSignal.any([signal, AbortSignal.timeout(remaining)]));
     } finally {
       // MCP has already committed completed documents. Only unfinished jobs match.
       // Shutdown leaves interrupted work for deployment recovery without a retry charge.

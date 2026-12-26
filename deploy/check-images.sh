@@ -1,22 +1,27 @@
 #!/bin/sh
 # Validate the runtime users and native CLI without credentials or model access.
 set -eu
+cd "$(dirname "$0")/.."
 prefix=${IMAGE_PREFIX:-docs-hunter}
 tag=${IMAGE_TAG:-local}
 docker run --rm --network none --user node "$prefix-app:$tag" sh -ec '
   test ! -e /usr/local/bin/codex
   test ! -d /var/lib/codex
+  test ! -d /srv/apps/codex/agents
   test -z "$(find node_modules/.pnpm -name "@openai+codex*")"
 '
-docker run --rm --init --user 1201:1202 --network none -e HOME=/tmp -e CODEX_HOME=/var/lib/codex --tmpfs /var/lib/codex:uid=1201,gid=1202,mode=0700 "$prefix-codex:$tag" sh -ec '
+# Compare the complete project, including dot directories and future additions.
+COPYFILE_DISABLE=1 tar -C apps/codex/agents -cf - . |
+docker run --rm -i --init --user 1201:1202 --network none -e HOME=/tmp -e CODEX_HOME=/var/lib/codex --tmpfs /var/lib/codex:uid=1201,gid=1202,mode=0700 "$prefix-codex:$tag" sh -ec '
   test "$(id -u)" != 0
   test -z "${DATABASE_URL:-}"
-  test -r agents/AGENTS.md
-  test -r agents/skills/render/SKILL.md
-  test -r agents/mcp/documents.ts
-  test -r agents/subagents/reviewer.toml
+  test "$PWD" = /srv/apps/codex/agents
+  test ! -w .
+  mkdir /tmp/expected
+  tar -C /tmp/expected -xf -
+  diff -r /tmp/expected .
   codex --version
-  node --import tsx src/main.ts &
+  node --import tsx ../src/main.ts &
   pid=$!
   trap "kill $pid" EXIT
   node --input-type=module << "JS"

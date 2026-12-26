@@ -1,16 +1,17 @@
-import { harness } from "../agents/harness";
-import type { Batch } from "@hunter/renderer";
+import { documentRoot } from "@hunter/data/files";
 import { Codex, type CodexOptions } from "@openai/codex-sdk";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
-import { accessSync, constants, mkdirSync } from "node:fs";
+import { accessSync, constants, mkdirSync, writeFileSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { join, basename, isAbsolute } from "node:path";
+import { join, basename, dirname, isAbsolute } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { instructions, type AgentProvider } from "@hunter/renderer";
+import { instructions, type AgentProvider, type Batch } from "@hunter/renderer";
+
+const project = fileURLToPath(new URL("../agents", import.meta.url));
 
 function homeFor(id: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Invalid attempt ID");
@@ -21,9 +22,8 @@ function homeFor(id: string) {
   );
 }
 
-// SDK 0.180 starts one native "codex exec" with --cd set to the
-// attempt directory. On Linux this marker survives loss of the Node parent.
-// Match the complete argument, not a stored PID which may have been reused.
+// Batch threads share --cd. Their private HOME identifies an individual
+// native process even if the Node parent exits and its PID is reused.
 async function remaining(home: string) {
   const matches: number[] = [];
   async function inspect(entry: string) {
@@ -31,14 +31,11 @@ async function remaining(home: string) {
       const [binary, command, ...args] = (
         await readFile("/proc/" + entry + "/cmdline", "utf8")
       ).split("\0");
-      if (
-        basename(binary) === "codex" &&
-        command === "exec" &&
-        args.includes("--cd") &&
-        args[args.indexOf("--cd") + 1] === home
-      ) {
-        matches.push(Number(entry));
-      }
+      if (basename(binary) !== "codex" || command !== "exec" || !args.includes("--cd")) return;
+      const cwd = args[args.indexOf("--cd") + 1];
+      if (cwd !== project && cwd !== home) return;
+      const env = await readFile("/proc/" + entry + "/environ", "utf8");
+      if (env.split("\0").includes("HOME=" + home)) matches.push(Number(entry));
     } catch (error) {
       if (
         !["ENOENT", "ESRCH", "EACCES"].includes(
@@ -169,7 +166,26 @@ export function createCodexProvider(
 }
 
 
-export function startThread(
+export function writeSession(home: string, batch: Batch) {
+  const path = join(home, "session.json");
+  writeFileSync(path, JSON.stringify({
+    batch, root: documentRoot(), url: process.env.DATABASE_URL,
+  }), { mode: 0o600, flag: "wx" });
+  return path;
+}
+
+export async function runBatch(
+  runtime: { binary: string; codexHome: string },
+  batch: Batch,
+  signal: AbortSignal,
+  createClient: (options: CodexOptions) => Client = options => new Codex(options),
+) {
+  const thread = startThread(runtime, createClient, batch.documents[0].id, batch);
+  const indices = batch.documents.map((_, i) => i);
+  await thread.run("$render\n" + JSON.stringify({ indices }), { signal });
+}
+
+function startThread(
   runtime: { binary: string; codexHome: string },
   createClient: (options: CodexOptions) => Client,
   id: string,
@@ -185,12 +201,16 @@ export function startThread(
       HOME: home,
       CODEX_HOME: runtime.codexHome,
       HUNTER_CODEX: runtime.binary,
-      PATH: "/usr/bin:/bin",
+      PATH: batch ? dirname(process.execPath) + ":/usr/bin:/bin" : "/usr/bin:/bin",
+      ...(batch && { HUNTER_SESSION: writeSession(home, batch) }),
     },
+    // Trust only the image's project for this invocation. Quoting the full
+    // TOML key preserves dots in checkout paths without editing the login home.
+    configOverrides: batch ? [`projects={${JSON.stringify(project)}={trust_level="trusted"}}`] : [],
     config: {
       forced_login_method: "chatgpt",
-      project_doc_max_bytes: 0,
-      ...(batch ? harness(home, batch) : { developer_instructions: instructions }),
+      project_root_markers: [],
+      ...(!batch && { project_doc_max_bytes: 0, developer_instructions: instructions }),
       features: {
         skip_host_skill_discovery: true,
         skill_mcp_dependency_install: false,
@@ -198,14 +218,14 @@ export function startThread(
         unified_exec: false,
         view_image: false,
         image_generation: false,
-        multi_agent: false,
+        ...(!batch && { multi_agent: false }),
         plugins: false,
         shell_snapshot: false,
       },
     },
   });
   return client.startThread({
-    workingDirectory: home,
+    workingDirectory: batch ? project : home,
     skipGitRepoCheck: true,
     approvalPolicy: "never",
     sandboxMode: "read-only",

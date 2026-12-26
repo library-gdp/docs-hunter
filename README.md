@@ -37,6 +37,8 @@ pnpm test
 
 Linux에서 전용 비루트 계정의 PATH에 네이티브 Codex CLI 0.180.0을 두고 전용 `CODEX_HOME`에서
 ChatGPT로 로그인한다. 해당 계정으로 `pnpm --filter @hunter/codex start`를 실행한다.
+렌더링 세션은 [apps/codex/agents/](apps/codex/agents/)를 프로젝트 루트로 쓴다. Codex 이미지에는
+[하네스 디렉터리 전체](docs/codex-container.md#이미지와-하네스)가 숨김 파일까지 그대로 들어간다.
 별도 터미널에서 `CODEX_GATEWAY_URL=http://127.0.0.1:8080 pnpm --filter @hunter/worker start`로
 워커를 시작한다. 워커 설정을 바꾸면 재시작한다.
 설계에서 미정인 본문 상한과 웹 상태 조회 주기는 각각 1 MiB와 3초를 기본값으로 둔다.

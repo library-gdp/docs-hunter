@@ -6,7 +6,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { readDocument, reference } from "@hunter/data/files";
 import { currentAttempt, publish, renderRequest, type ActiveDocument } from "@hunter/renderer";
 
-const manifest = JSON.parse(await readFile(process.argv[2], "utf8"));
+if (!process.env.HUNTER_SESSION) throw Error("HUNTER_SESSION required");
+const manifest = JSON.parse(await readFile(process.env.HUNTER_SESSION, "utf8"));
 const batch = renderRequest.parse(manifest.batch);
 process.env.DOCUMENT_ROOT = manifest.root;
 const db = new Pool({ connectionString: manifest.url, max: 1, statement_timeout: 5000,

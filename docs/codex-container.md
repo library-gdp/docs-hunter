@@ -16,14 +16,26 @@ flowchart LR
     M -->|문서별 상태 갱신| DB
 ```
 
-## 이미지와 격리
+## 이미지와 하네스
 
-[Dockerfile](../deploy/Dockerfile)은 Node 24.20.0 기반의 두 이미지를 빌드한다. 앱 이미지에는 SDK와 CLI를 넣지 않는다. Codex 이미지에는 [하네스](../apps/codex/agents), SDK 0.180.0과 네이티브 CLI를 넣는다. 전용 비루트 계정의 파일 기반 ChatGPT 로그인 디렉터리만 Codex에 읽기·쓰기로 연결한다. 운영 계정 재인증과 토큰 갱신은 배포 환경에서 확인한다.
+[Dockerfile](../deploy/Dockerfile)은 [apps/codex/agents/](../apps/codex/agents/) 전체를 Codex 이미지의 `/srv/apps/codex/agents/`에 복사한다. 컨테이너의 기본 작업 디렉터리와 모든 렌더링 세션의 프로젝트 루트가 이 경로다. 하네스를 바꾸면 Codex 이미지를 다시 빌드한다. 앱 이미지에는 하네스와 Codex SDK·CLI를 넣지 않는다.
 
-- [하네스 설정](../apps/codex/agents/harness.ts)이 AGENTS.md와 render 스킬을 개발자 지침으로 읽고 세션마다 전용 stdio MCP를 설정한다. reviewer 서브에이전트는 정의만 포함한다. 고정된 세션 수와 문서 접근 범위를 유지하기 위해 자동 위임을 끈다.
-- CLI는 임시 디렉터리에서 읽기 전용으로 실행한다. 사용자 설정, 메모리, 셸, 웹 검색과 이미지 도구를 끈다. DB 주소와 배정 목록은 tmpfs의 0700 디렉터리에 0600 파일로 제공하고 종료 후 제거한다. 모델 입력에는 문서 인덱스만 전달한다.
+| 프로젝트 안의 경로 | 역할 |
+|---|---|
+| [AGENTS.md](../apps/codex/agents/AGENTS.md) | 문서별 읽기·게시 순서와 입력 처리 지침 |
+| [.agents/skills/render/SKILL.md](../apps/codex/agents/.agents/skills/render/SKILL.md) | 게이트웨이가 `$render`로 호출하는 HTML 렌더링 스킬 |
+| [.codex/agents/reviewer.toml](../apps/codex/agents/.codex/agents/reviewer.toml) | 명시적으로 검토를 요청할 때 사용할 서브에이전트 |
+| [.codex/config.toml](../apps/codex/agents/.codex/config.toml) | 프로젝트의 서브에이전트 설정과 문서 MCP 실행 명령 |
+| [mcp/documents.ts](../apps/codex/agents/mcp/documents.ts) | 문서 읽기와 결과 게시를 담당하는 stdio MCP 서버 |
+
+Codex CLI 0.180.0이 프로젝트에서 지침, 스킬, 서브에이전트와 MCP 설정을 직접 찾는다. 스킬과 서브에이전트를 추가할 때는 같은 구조로 파일을 넣는다. 새 MCP 서버는 프로젝트의 `.codex/config.toml`에 등록한다. [이미지 검사](../deploy/check-images.sh)가 숨김 디렉터리까지 원본과 재귀 비교한다. 이 디렉터리에 비밀값과 개인 설정을 넣지 않는다.
+
+## 세션 격리
+
+- [게이트웨이](../apps/codex/src/codex.ts)는 실행할 때만 하네스 경로를 신뢰하며 상위 저장소의 설정을 탐색하지 않는다. 전용 비루트 계정의 파일 기반 ChatGPT 로그인 디렉터리는 `CODEX_HOME`에 별도 마운트한다. 사용자 설정, 메모리, 셸, 웹 검색과 이미지 도구를 끈다.
+- 세션은 같은 프로젝트를 읽기 전용으로 사용하고 각자 별도 `HOME`을 받는다. 게이트웨이는 DB 주소와 배정 목록을 tmpfs의 0700 디렉터리에 0600 파일로 기록한다. MCP는 `HUNTER_SESSION` 환경 변수로 그 파일의 경로를 받는다. 모델에 보내는 작업 요청에는 스킬 이름과 문서 인덱스만 넣는다.
 - [문서 MCP](../apps/codex/agents/mcp/documents.ts)는 세션에 배정된 인덱스로만 동작한다. 임의 SQL이나 파일 경로를 받지 않는다. 원문은 DB에서 재구성한 경로와 대조하고 분할해서 읽는다. 출력은 공통 HTML 검증을 통과해야 한다.
-- 임시 디렉터리와 프로세스는 묶음의 첫 시도 ID를 기준으로 회수한다. 동시 실행은 8세션으로 제한한다. CPU 2개, 메모리 4 GiB, PID 1024개와 tmpfs 256 MiB는 초기 상한이다.
+- 묶음의 첫 시도 ID로 세션의 `HOME`을 식별해 해당 CLI 프로세스와 임시 디렉터리만 회수한다. 동시 실행은 8세션으로 제한한다. CPU 2개, 메모리 4 GiB, PID 1024개와 tmpfs 256 MiB는 초기 상한이다.
 
 ## 통신과 복구
 

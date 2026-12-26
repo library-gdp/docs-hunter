@@ -25,13 +25,14 @@ RUN --mount=type=cache,target=/pnpm pnpm --filter @hunter/codex... install --pro
 COPY packages/renderer/src packages/renderer/src
 COPY packages/data/src packages/data/src
 COPY apps/codex/src apps/codex/src
-COPY apps/codex/agents apps/codex/agents
 # The slim base lacks a system trust store for the native Codex client.
 RUN mkdir -p /etc/ssl/certs && node -p "require('node:tls').rootCertificates.join('\n')" > /etc/ssl/certs/ca-certificates.crt
 WORKDIR /srv/apps/codex
 RUN node src/native.mjs && codex --version && test -x src/codex-exec.sh
+WORKDIR /srv/apps/codex/agents
+COPY apps/codex/agents/ ./
 USER node
-CMD ["node", "--import", "tsx", "src/main.ts"]
+CMD ["node", "--import", "tsx", "../src/main.ts"]
 
 FROM base AS app
 ENV NODE_ENV=production

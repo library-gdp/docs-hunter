@@ -7,7 +7,7 @@ import { Pool } from "pg";
 import { expect, it, vi } from "vitest";
 import { DocumentService, provisionProject } from "@hunter/data";
 import { Queue } from "../../worker/src/queue";
-import { harness } from "../agents/harness";
+import { writeSession } from "../src/codex";
 
 it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the bundled MCP in isolation", async () => {
   const schema = "batch_" + crypto.randomUUID().replaceAll("-", "");
@@ -39,9 +39,12 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
       async dispatch(batch) {
         expect(batch.documents).toHaveLength(2);
         expect(batch.documents[0].rawRef).toContain("/task-document/raw/한글/");
-        const config = harness(home, batch);
-        expect(config.developer_instructions).toContain("Render every assigned");
-        await client.connect(new StdioClientTransport(config.mcp_servers.documents));
+        await client.connect(new StdioClientTransport({
+          command: process.execPath,
+          cwd: join(import.meta.dirname, "../agents"),
+          args: ["--import", "tsx", "mcp/documents.ts"],
+          env: { HUNTER_SESSION: writeSession(home, batch) },
+        }));
         const read = await client.callTool({ name: "read_document", arguments: { index: 0 } });
         expect(JSON.stringify(read.content)).toContain("raw-");
         const finish = (index: number, html: string) =>
