@@ -52,6 +52,15 @@ case "$1" in
     if [[ ${CHECK_DATABASE:-} == 1 ]]; then
       [[ ${DATABASE_URL:-} == 'postgresql://test%40user:p%40ss%3A%2F%24%23%25@postgres.example:22574/docs%20test' ]] || exit 1
     fi
+    if [[ $* == *"exec -T -w /srv/apps/mcp app node --import tsx src/bootstrap.ts" ]]; then
+      node --input-type=module -e '
+        import { json } from "node:stream/consumers"
+        import assert from "node:assert/strict"
+        assert.deepEqual(await json(process.stdin), {
+          username: "alice", password: "secret-$first 한글", project: "first project"
+        })' || exit 1
+      [[ ${FAIL:-} != bootstrap ]] || exit 1
+    fi
     if [[ $* == *"120 app worker" && ${FAIL:-} == health ]]; then exit 1; fi
     if [[ $* == *"app node --input-type=module"* ]]; then
       if [[ ${FAIL:-} == busy ]]; then exit 1; fi
@@ -173,7 +182,7 @@ cat > ssh <<'SSH'
 set -eu
 [[ $* == *'StrictHostKeyChecking=yes'* && $* == *'UserKnownHostsFile="known_hosts"'* ]]
 [[ $* == *'-p 2222 -l deploy -- prod.example.org '* ]]
-[[ -z ${SMOKE_TOKEN:-} && -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
+[[ -z ${AUTH_PASSWORD:-} && -z ${AUTH_USERNAME:-} && -z ${SMOKE_TOKEN:-} && -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
 export CHECK_DATABASE=1
 echo ssh >> "$RELEASE_ROOT/log"
 TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
@@ -229,19 +238,29 @@ if RELEASE_ROOT=$temp/fresh bash deploy/production.sh; then exit 1; fi
 (
   export RELEASE_ROOT=$temp/fresh BOOTSTRAP=true
   unset SMOKE_TOKEN SMOKE_PROJECT
+  export AUTH_USERNAME=alice AUTH_PASSWORD='secret-$first 한글' BOOTSTRAP_PROJECT='first project'
+  for invalid in AUTH_USERNAME= AUTH_PASSWORD= BOOTSTRAP_PROJECT=a/b; do
+    if env "$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+    grep -q "${invalid%%=*}" error
+  done
   if FAIL=health bash deploy/production.sh; then exit 1; fi
   [[ ! -L fresh/current && $(tail -1 fresh/log) == *" stop app" ]]
-  bash deploy/production.sh
-  [[ -L fresh/current && $(tail -1 fresh/log) == *"120 app worker" ]]
+  if grep -q bootstrap.ts fresh/log; then exit 1; fi
+  if FAIL=bootstrap bash deploy/production.sh; then exit 1; fi
+  [[ ! -L fresh/current && $(tail -1 fresh/log) == *" stop app" ]]
+  bash deploy/production.sh >output 2>&1
+  [[ -L fresh/current && $(tail -1 fresh/log) == *"src/bootstrap.ts" ]]
+  if grep -REq 'secret-|alice' fresh output; then exit 1; fi
   if grep -qx smoke fresh/log; then exit 1; fi
   if bash deploy/production.sh; then exit 1; fi
+  unset AUTH_USERNAME AUTH_PASSWORD BOOTSTRAP_PROJECT
   export BOOTSTRAP=false
   if SMOKE_PROJECT=smoke-test bash deploy/production.sh 2>error; then exit 1; fi
   grep -q SMOKE_TOKEN error
   if SMOKE_TOKEN=valid bash deploy/production.sh 2>error; then exit 1; fi
   grep -q SMOKE_PROJECT error
   SMOKE_TOKEN='secret-$token' SMOKE_PROJECT=smoke-test bash deploy/production.sh
-  [[ $(tail -1 fresh/log) == smoke ]]
+  [[ $(tail -1 fresh/log) == smoke && $(grep -c bootstrap.ts fresh/log) == 2 ]]
 )
 : > host/log
 if CODEX_UID=1300 FAIL=smoke bash deploy/production.sh; then exit 1; fi

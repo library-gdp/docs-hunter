@@ -7,10 +7,10 @@ smoke_file=smoke.env
 if [[ ${1:-} == --jenkins ]]; then
   smoke_file=$PWD/smoke.env
   IFS= read -r database_url
-  IFS= read -r token
-  [[ $database_url == postgresql://?* ]]
+  IFS= read -r payload
+  [[ $database_url == postgresql://?* && -n $payload ]]
   if [[ ${RECOVERY:?} != bootstrap ]]; then
-    [[ -s $smoke_file && -n $token ]]
+    [[ -s $smoke_file ]]
   fi
 elif [[ ${1:-} == --database-stdin ]]; then
   IFS= read -r database_url
@@ -141,9 +141,10 @@ trap recover EXIT
 activate "$candidate"
 if [[ ${1:-} == --jenkins ]]; then
   if [[ $RECOVERY == bootstrap ]]; then
-    echo "Initial installation passed Compose readiness checks. Skipping production smoke test."
+    printf '%s\n' "$payload" | compose "$candidate" exec -T -w /srv/apps/mcp app node --import tsx src/bootstrap.ts
+    echo "Initial account and project ready. Skipping production smoke test."
   else
-    SMOKE_TOKEN="$token" timeout 480 node --env-file="$smoke_file" "$candidate/smoke.mjs"
+    SMOKE_TOKEN="$payload" timeout 480 node --env-file="$smoke_file" "$candidate/smoke.mjs"
   fi
 else
   if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then
