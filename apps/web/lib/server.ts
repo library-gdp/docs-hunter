@@ -26,6 +26,7 @@ function createServer() {
       request.headers.get('host')?.toLowerCase() === issuerHost
         ? oauth.fetch(request)
         : new Response(null, { status: 404 }),
+    webOrigin: config.web,
     auth: createAuth(config, pool),
     data: new DocumentService(pool, config.web),
     pollMs,

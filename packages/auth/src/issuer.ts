@@ -36,7 +36,7 @@ export function issuer(db: Pool, cfg: Config) {
       grant_types_supported: ['authorization_code'],
       token_endpoint_auth_methods_supported: ['none'],
       code_challenge_methods_supported: ['S256'],
-      scopes_supported: ['read', 'write'],
+      scopes_supported: ['read', 'write', 'project:create'],
     }),
   )
   app.post('/register', async (c) => c.json(await register(db, await c.req.json()), 201))
@@ -73,7 +73,7 @@ export function issuer(db: Pool, cfg: Config) {
       !code_challenge ||
       !/^[\w-]{43}$/.test(code_challenge) ||
       resource !== (web ? api.resources.web : api.resources.mcp) ||
-      scopes.some((s) => s !== 'read' && (s !== 'write' || web)) ||
+      scopes.some((s) => s !== 'read' && s !== (web ? 'project:create' : 'write')) ||
       (web && redirect_uri !== cfg.web + '/auth/callback')
     ) {
       return c.text('클라이언트 설정, 대상 API와 PKCE를 확인하세요.', 400)

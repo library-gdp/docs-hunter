@@ -29,6 +29,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('PostgreSQL document service', (
     await db.end()
   })
 
+  it('only grants access to the creator of a new project in their realm', async () => {
+    const creator = { ...actor, userId: 'creator', scopes: ['read', 'project:create'] }
+    const input = { project: ' Example ' }
+    await expect(service.createProject(actor, input)).rejects.toMatchObject({ status: 403 })
+    await expect(service.createProject(creator, { project: 'org/name' })).rejects.toMatchObject({ status: 400 })
+    await expect(service.createProject(creator, { project })).rejects.toMatchObject({ status: 409 })
+    expect(await service.projects(creator)).toEqual([])
+    const created = await service.createProject(creator, input)
+    expect(created.project).toBe('Example')
+    expect(await service.projects(creator)).toEqual([created])
+    expect((await service.createProject({ ...creator, realm: 'other-creator' }, input)).projectId)
+      .not.toBe(created.projectId)
+  })
+
   it('serializes first inserts, rolls back duplicates and preserves fixed links', async () => {
     const input = { ...common, source, requestId: 'a', renderPrompt: '표' }
     const receipts = await Promise.all(['a','b','a','b','a'].map(requestId =>

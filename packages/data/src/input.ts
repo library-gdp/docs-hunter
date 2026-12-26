@@ -8,8 +8,12 @@ export class DataError extends Error {
 
 const text = z.string().refine(s => s.isWellFormed() && !s.includes('\0'))
 const required = text.refine(s => s.trim().length > 0)
-const project = required.regex(/^[^/\\]+$/)
-const segment = project.refine(s => s !== '.' && s !== '..')
+const name = required.regex(/^[^/\\]+$/)
+const project = name.describe(
+  'docs-hunter://projects에서 선택한 project 값(프로젝트 이름)을 대소문자까지 그대로 입력하세요. 예: docs-hunter. projectId나 org/docs-hunter 같은 경로는 사용할 수 없습니다.',
+)
+export const createProjectInput = z.strictObject({ project: name.trim().min(1).max(128) })
+const segment = name.refine(s => s !== '.' && s !== '..')
 const directoryPath = z.array(segment)
 const source = z.strictObject({
   path: required.refine(path =>

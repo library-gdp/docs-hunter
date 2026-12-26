@@ -33,7 +33,7 @@ export function createAuth(cfg = loadConfig(), db = database()) {
     const query = new URLSearchParams({
       client_id: 'web',
       redirect_uri: redirectUri,
-      scope: 'read',
+      scope: 'read project:create',
       resource: api.resources.web,
       response_type: 'code',
       code_challenge_method: 'S256',

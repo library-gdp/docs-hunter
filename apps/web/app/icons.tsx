@@ -1,4 +1,6 @@
 const paths = {
+  chevron: 'M6 9l6 6 6-6',
+  plus: 'M12 5v14M5 12h14',
   directory: 'M2 6a2 2 0 012-2h6l2 3h8a2 2 0 012 2v10H2z',
   panel: 'M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3',
   repo: 'M5 18V5a2 2 0 012-2h12v18H7a2 2 0 010-4h12M9 7h6',

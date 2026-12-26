@@ -26,7 +26,7 @@ export async function provisionProject(pool: Pool | PoolClient, grant: {
   return result.rows[0].project_id
 }
 
-export function requireScope(identity: Identity, scope: 'read' | 'write') {
+export function requireScope(identity: Identity, scope: 'read' | 'write' | 'project:create') {
   if (!identity.scopes.includes(scope)) throw new DataError('FORBIDDEN', 403)
 }
 
