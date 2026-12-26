@@ -78,6 +78,8 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 운영 호스트에서 `docker network inspect docs-hunter-net`으로 외부 네트워크와 독립 PostgreSQL 컨테이너의 연결을 확인한다. Compose는 이 네트워크를 생성하거나 삭제하지 않는다. 앱, 마이그레이션, 워커가 같은 네트워크에서 DB에 직접 연결하므로 `POSTGRES_HOST=docs-hunter-postgres`, `POSTGRES_PORT=5432`처럼 컨테이너 이름과 내부 포트를 지정한다. Codex는 이 네트워크에 연결하지 않는다. 인수 테스트는 프로젝트별 네트워크와 임시 DB를 사용한다.
 
+운영 앱은 외부 네트워크 `app-services`에도 연결한다. 배포 전에 운영 호스트에서 `docker network inspect app-services`로 네트워크가 존재하는지 확인한다.
+
 처음 전환할 때는 이전 릴리스도 같은 접속 정보로 복구할 수 있어야 한다. 이전 Compose가 `docs-hunter-net`을 사용하지 않는다면 기존 접속 주소를 유지한 채 새 Compose를 먼저 배포하고 성공 후 다음 빌드에서 컨테이너 이름으로 변경한다.
 
 ### 6. 일반 Pipeline 생성

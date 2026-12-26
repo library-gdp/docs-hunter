@@ -7,6 +7,7 @@ x-health: &health
 
 services:
   app:
+    networks: [default, app-services]
     image: ${APP_IMAGE:?required}
     init: true
     restart: unless-stopped
@@ -72,6 +73,8 @@ services:
 networks:
   default:
     name: docs-hunter-net
+    external: true
+  app-services:
     external: true
   codex-api:
     internal: true
