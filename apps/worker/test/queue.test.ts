@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { requeueInterrupted } from "../src/queue";
 import { Pool } from "pg";
 import {
   describe,
@@ -34,6 +35,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             import.meta.url,
           ),
         new URL("../migrations/1798156800001_worker.sql", import.meta.url),
+        new URL("../migrations/1798156800002_deploy_interruptions.sql", import.meta.url),
       ])
         await db.query(
           readFileSync(file, "utf8").split("-- Down Migration")[0],
@@ -61,6 +63,53 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).rows[0];
     const due = () => db.query("UPDATE jobs SET available_at=now()");
     const expire = () => db.query("UPDATE jobs SET lease_until=now()");
+    it("restarts the final attempt and leaves published output intact", async () => {
+      const single = new Queue(db, 1);
+      const old = (await single.claim("old"))!;
+      await single.finish(old, { code: "CANCELLED", stage: "runTurn" });
+      expect(await requeueInterrupted(db)).toBe(1);
+      const next = (await single.claim("new"))!;
+      expect(next.jobId).toBe(old.jobId);
+      expect(next.id).not.toBe(old.id);
+      expect(await single.finish(next, { html: "<p>done</p>" })).toBe(true);
+      expect(await requeueInterrupted(db)).toBe(0);
+      expect(await state()).toMatchObject({ status: "ready", html: "<p>done</p>" });
+    });
+    it("preserves the retry budget and fences interrupted attempts across deployments", async () => {
+      expect(await requeueInterrupted(db)).toBe(0);
+      const first = (await queue.claim("old"))!;
+      expect(await requeueInterrupted(db)).toBe(1);
+      expect(await requeueInterrupted(db)).toBe(0);
+      const second = (await queue.claim("new"))!;
+      expect(await queue.finish(first, { html: "<p>late</p>" })).toBe(false);
+      await queue.finish(second, { code: "RENDER_TIMEOUT", stage: "runTurn" });
+      expect(await state()).toMatchObject({ status: "queued", error_code: null });
+      await due();
+      const last = (await queue.claim("new"))!;
+      expect(await requeueInterrupted(db)).toBe(1);
+      const resumed = (await queue.claim("new"))!;
+      expect(resumed.number).toBe(last.number + 1);
+      expect(await queue.renew(last)).toBe(false);
+      const cleanup = vi.fn(async () => {});
+      await queue.reclaim(new Map([["old", { cleanup }]]));
+      expect(cleanup).toHaveBeenCalledWith(first.id);
+      await expire();
+      await queue.recover();
+      expect(await state()).toMatchObject({ status: "failed", error_code: "LEASE_EXPIRED" });
+      expect(await requeueInterrupted(db)).toBe(0);
+    });
+    it("allows a retry after lease expiry following a deployment", async () => {
+      await queue.claim("old");
+      await requeueInterrupted(db);
+      await queue.claim("new");
+      await expire();
+      await queue.recover();
+      expect(await state()).toMatchObject({ status: "queued", error_code: null });
+      await due();
+      const last = (await queue.claim("new"))!;
+      await queue.finish(last, { code: "RENDER_TIMEOUT", stage: "runTurn" });
+      expect(await state()).toMatchObject({ status: "failed", error_code: "RENDER_TIMEOUT" });
+    });
     it("has one winner, recovers by original provider and fences stale results", async () => {
       const claims = (
         await Promise.all([queue.claim("old"), queue.claim("old")])

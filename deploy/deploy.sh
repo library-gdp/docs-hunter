@@ -87,29 +87,19 @@ activate() {
     compose "$release" "${up[@]}" app
   fi
 }
-idle() {
-  # The operator blocks incoming writes during cutover. Check again after stop
-  # to catch a claim racing the first check in the old PID namespace.
-  compose "$candidate" run --rm --no-deps --pull never -T -w /srv/packages/data app node --input-type=module <<'JS'
-import pg from 'pg'
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
-await client.connect()
-try {
-  const { rows } = await client.query(`
-    SELECT EXISTS (SELECT FROM jobs WHERE status='rendering')
-        OR EXISTS (SELECT FROM render_attempts WHERE cleanup_at IS NOT NULL) AS busy
-  `)
-  if (rows[0].busy) process.exitCode = 1
-} finally {
-  await client.end()
-}
-JS
+requeue() {
+  compose "$candidate" run --rm --no-deps --pull never -T -w /srv/apps/worker app node --import tsx src/requeue.ts
 }
 recover() {
   trap - EXIT
   echo "Deployment failed ($candidate)." >&2
-  compose "$candidate" stop worker
-  compose "$candidate" stop codex
+  if [[ $activating == true ]]; then
+    compose "$candidate" stop worker
+    compose "$candidate" stop codex
+    if [[ $RECOVERY == compatible ]]; then
+      requeue || echo 'Requeue failed. Check expired leases after recovery.' >&2
+    fi
+  fi
   if [[ $RECOVERY == compatible ]]; then
     echo "Restoring $previous" >&2
     activate "$previous" || echo 'Recovery failed. Operator intervention required.' >&2
@@ -128,19 +118,18 @@ if [[ $RECOVERY == compatible ]]; then
 fi
 compose "$candidate" pull app codex
 compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
+activating=false
+trap recover EXIT
 if [[ $RECOVERY == compatible ]]; then
-  idle || { echo 'Drain active jobs and pending cleanup first.' >&2; exit 1; }
   if split_release "$previous"; then
     compose "$previous" stop worker
+    compose "$previous" stop codex
   else
     compose "$previous" stop app
   fi
-  if ! idle; then
-    activate "$previous"
-    exit 1
-  fi
+  requeue
 fi
-trap recover EXIT
+activating=true
 activate "$candidate"
 if [[ ${1:-} == --jenkins ]]; then
   if [[ $RECOVERY == bootstrap ]]; then

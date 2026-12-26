@@ -64,10 +64,7 @@ case "$1" in
     if [[ $* == *"120 app worker" && ${FAIL:-} == health ]]; then
       [[ ${5%/*} == "${HEALTHY_RELEASE:-}" ]] || exit 1
     fi
-    if [[ $* == *"app node --input-type=module"* ]]; then
-      if [[ ${FAIL:-} == busy ]]; then exit 1; fi
-      if [[ ${FAIL:-} == race ]] && grep -q ' stop worker$' "$RELEASE_ROOT/log"; then exit 1; fi
-    fi
+    if [[ $* == *"src/requeue.ts" && ${FAIL:-} == requeue ]]; then exit 1; fi
     if [[ $* == *"run --rm --no-deps --pull never --user node app pnpm migrate"* && ${FAIL:-} == migrate ]]; then exit 2; fi ;;
   *) exit 1 ;;
 esac
@@ -162,15 +159,16 @@ cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log
-FAIL=busy reject
-grep -q 'app node --input-type=module' host/log
-if grep -q ' stop ' host/log; then exit 1; fi
-: > host/log
-FAIL=race reject
-[[ $(grep -c 'app node --input-type=module' host/log) == 2 ]]
+FAIL=requeue reject
+diff -u - <(awk '/ stop |src\/requeue.ts/ {print $NF}' host/log) <<EOF
+worker
+codex
+src/requeue.ts
+EOF
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"*"120 app worker" ]]
 : > host/log
 FAIL=smoke reject
+[[ $(grep -c 'src/requeue.ts' host/log) == 2 ]]
 [[ $(grep -c 'run --rm' host/log) == 3 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
 # Exercise the actual remote command with a local SSH stand-in.

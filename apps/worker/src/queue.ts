@@ -11,6 +11,21 @@ import { validateHtml } from "./html";
 type Claim = Attempt & RenderVersion & { waitMs: number };
 const leaseMs = 30000;
 
+// Only run with the worker stopped. Keep attempt numbers unique for stale-result fencing.
+export async function requeueInterrupted(db: Pool) {
+  const { rowCount } = await db.query(`
+    WITH interrupted AS (
+      UPDATE jobs SET status='queued', lease_until=NULL, available_at=now(),
+        deploy_interruptions=deploy_interruptions+1
+      WHERE status='rendering'
+      RETURNING id,attempt
+    )
+    UPDATE render_attempts a SET cleanup_at=now() FROM interrupted i
+    WHERE a.job_id=i.id AND a.number=i.attempt
+  `);
+  return rowCount;
+}
+
 export class Queue {
   constructor(
     private readonly db: Pool,
@@ -65,14 +80,16 @@ export class Queue {
     if ("code" in result && result.code === "CANCELLED") return false;
     const html = "html" in result ? validateHtml(result.html) : null;
     const code = "code" in result ? result.code : html ? null : "UNSAFE_HTML";
-    const retry =
-      (code === "RENDER_TIMEOUT" || code === "PROVIDER_UNAVAILABLE") &&
-      a.number < this.maxAttempts;
-    const status = html ? "ready" : retry ? "queued" : "failed";
+    const retryable = code === "RENDER_TIMEOUT" || code === "PROVIDER_UNAVAILABLE";
     const { rowCount } = await this.db.query(
       `
       WITH changed AS (
-        UPDATE jobs SET status=$3,lease_until=NULL,error_code=$4,
+        UPDATE jobs SET status=CASE
+            WHEN $5::text IS NOT NULL THEN 'ready'
+            WHEN $3 AND attempt-deploy_interruptions<$6 THEN 'queued'
+            ELSE 'failed' END,
+          lease_until=NULL,
+          error_code=CASE WHEN $3 AND attempt-deploy_interruptions<$6 THEN NULL ELSE $4 END,
           available_at=clock_timestamp()+interval '2 seconds'
         WHERE id=$1 AND attempt=$2 AND status='rendering' AND lease_until>clock_timestamp()
         RETURNING version_id
@@ -81,7 +98,7 @@ export class Queue {
         WHERE versions.id=changed.version_id AND $5::text IS NOT NULL
       ) SELECT version_id FROM changed
     `,
-      [a.jobId, a.number, status, status === "failed" ? code : null, html],
+      [a.jobId, a.number, retryable, code, html, this.maxAttempts],
     );
     if (rowCount) report(a, { code });
     return rowCount === 1;
@@ -96,8 +113,8 @@ export class Queue {
         ORDER BY lease_until LIMIT 32
       ), changed AS (
         UPDATE jobs j SET
-          status=CASE WHEN j.attempt<$1 THEN 'queued' ELSE 'failed' END,
-          error_code=CASE WHEN j.attempt>=$1 THEN 'LEASE_EXPIRED' END,
+          status=CASE WHEN j.attempt-j.deploy_interruptions<$1 THEN 'queued' ELSE 'failed' END,
+          error_code=CASE WHEN j.attempt-j.deploy_interruptions>=$1 THEN 'LEASE_EXPIRED' END,
           lease_until=NULL,available_at=now()+interval '2 seconds'
         FROM expired e WHERE j.id=e.id AND j.attempt=e.attempt AND j.status='rendering'
           AND j.lease_until<=clock_timestamp()
