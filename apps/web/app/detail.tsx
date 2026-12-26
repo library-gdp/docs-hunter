@@ -6,7 +6,7 @@ import { Icon } from './icons'
 const frame = `<!DOCTYPE html><html lang="ko"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
-body {margin:0;font:16px/1.8 system-ui,sans-serif;color:#414852;overflow-wrap:anywhere;word-break:keep-all}
+body {display:flow-root;margin:0;font:16px/1.8 system-ui,sans-serif;color:#414852;overflow-wrap:anywhere;word-break:keep-all}
 h1,h2,h3 {color:#20242b;letter-spacing:-.04em;margin:32px 0 10px}
 h2 {font-size:22px}
 p {margin:8px 0 18px}
@@ -28,14 +28,32 @@ const errors: Record<string, string> = {
   UNSAFE_HTML: '안전하지 않은 HTML이 포함되어 게시를 차단했습니다.',
 }
 
+function fitDocumentHeight(iframe: HTMLIFrameElement) {
+  const observer = new ResizeObserver(([entry]) => {
+    iframe.style.height = Math.ceil(entry.contentRect.height) + 'px'
+  })
+  function observeBody() {
+    observer.disconnect()
+    const body = iframe.contentDocument?.body
+    if (body) observer.observe(body)
+  }
+  iframe.addEventListener('load', observeBody)
+  observeBody()
+  return () => {
+    iframe.removeEventListener('load', observeBody)
+    observer.disconnect()
+  }
+}
+
 function Rendered({ doc }: { doc: Version }) {
   if (doc.status === 'ready')
     return (
       <iframe
         title="문서 본문"
-        sandbox=""
+        ref={fitDocumentHeight}
+        sandbox="allow-same-origin"
         srcDoc={frame + doc.html}
-        className="w-full h-[65dvh] border-0"
+        className="block w-full border-0"
       />
     )
   return (
