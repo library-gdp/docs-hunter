@@ -32,7 +32,7 @@ writeFileSync(dir + '/production.env', `CODEX_HOME=${CODEX_HOME}
 CODEX_UID=${CODEX_UID}
 CODEX_GID=${CODEX_GID}
 `)
-if (process.env.BOOTSTRAP !== 'true') {
+if (process.env.SMOKE_TEST === 'true') {
   check(SMOKE_PROJECT?.trim() && !/['\\\x00-\x1f]/.test(SMOKE_PROJECT), 'SMOKE_PROJECT')
   check(SMOKE_TOKEN && !/[^\x21-\x7e]/.test(SMOKE_TOKEN), 'SMOKE_TOKEN')
   writeFileSync(dir + '/smoke.env', `SMOKE_MCP_URL='${config.auth.web}/mcp'

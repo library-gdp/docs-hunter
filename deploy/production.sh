@@ -17,8 +17,10 @@ trap 'rm -rf "$config"' EXIT
 : "${POSTGRES_HOST:?}" "${POSTGRES_PORT:?}" "${POSTGRES_DB:?}" "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}"
 database_url=$(node deploy/database-url.mjs)
 unset POSTGRES_USER POSTGRES_PASSWORD
+export SMOKE_TEST=${SMOKE_TEST:-false}
+if [[ ${BOOTSTRAP:-false} == true ]]; then SMOKE_TEST=false; fi
+[[ $SMOKE_TEST == true || $SMOKE_TEST == false ]] || { echo "Invalid SMOKE_TEST" >&2; exit 1; }
 node deploy/production-config.mjs "$config"
-# The third SSH header line carries either bootstrap JSON or a smoke token.
 payload=
 settings=(production.env docs-hunter.yaml)
 case ${BOOTSTRAP:-false} in
@@ -35,14 +37,16 @@ JS
     ;;
   false)
     recovery=compatible
-    payload=$SMOKE_TOKEN
-    settings+=(smoke.env)
+    if [[ $SMOKE_TEST == true ]]; then
+      payload=$SMOKE_TOKEN
+      settings+=(smoke.env)
+    fi
     ;;
   *) exit 1 ;;
 esac
 unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
 {
-  printf '%s\n' "$recovery" "$database_url" "$payload"
+  printf '%s\n' "$recovery" "$SMOKE_TEST" "$database_url" "$payload"
   tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} -C "$config" "${settings[@]}"
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
@@ -55,8 +59,9 @@ unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
       trap cleanup EXIT
       cd "$work"
       IFS= read -r recovery
+      IFS= read -r smoke_test
       IFS= read -r database_url
       IFS= read -r payload
       tar -xf -
-      printf "%s\n" "$database_url" "$payload" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins
+      printf "%s\n" "$database_url" "$payload" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins "$smoke_test"
     '

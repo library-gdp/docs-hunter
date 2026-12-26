@@ -1,6 +1,6 @@
 # Jenkins 파이프라인 실행 흐름
 
-Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 앱과 Codex 이미지를 빌드한 뒤, 앱 이미지로 인수 테스트를 통과하면 두 이미지를 Docker Hub에 게시하고 산출물을 보관한다. 이어서 [운영 배포와 스모크 테스트](../deploy/README.md#운영-배포-절차)를 자동 실행한다.
+Jenkins의 일반 Pipeline `docs-hunter/CI`는 **Pipeline script from SCM**으로 [Jenkinsfile](../Jenkinsfile)을 읽는다. Job의 Git Branch Specifier는 `*/main` 하나로 고정한다. 코드를 검증하고 앱과 Codex 이미지를 빌드한 뒤, 앱 이미지로 인수 테스트를 통과하면 두 이미지를 Docker Hub에 게시하고 산출물을 보관한다. 이어서 [운영 배포](../deploy/README.md#운영-배포-절차)를 자동 실행한다. 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
 
 ## 실행 환경과 단계 간 공유
 
@@ -69,9 +69,9 @@ CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실�
 
 Publish 성공 직후 승인 없이 [production.sh](../deploy/production.sh)를 실행한다. 체크아웃한 HEAD가 빌드 시 가져온 origin/main과 같고 images.env에 같은 커밋과 빌드 번호가 기록돼 있어야 한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
 
-이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 접속 문자열, 인증 정보를 한 줄씩 전송한 뒤 배포 파일을 전송한다. `BOOTSTRAP=true`이면 `docs-hunter-prod-bootstrap`에서 읽은 사용자 이름과 비밀번호, 초기 프로젝트 이름을 JSON 한 줄로 전송한다. 이 값은 앱 컨테이너의 초기화 명령에 표준 입력으로 전달한다. 일반 배포에서는 세 번째 줄에 `docs-hunter-prod-smoke-token`만 보낸다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
+이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 스모크 실행 여부, 접속 문자열, 인증 정보를 한 줄씩 전송한 뒤 배포 파일을 전송한다. `BOOTSTRAP=true`이면 `docs-hunter-prod-bootstrap`에서 읽은 사용자 이름과 비밀번호, 초기 프로젝트 이름을 JSON 한 줄로 전송한다. 이 값은 앱 컨테이너의 초기화 명령에 표준 입력으로 전달한다. 일반 배포에서는 `SMOKE_TEST=true`일 때만 `docs-hunter-prod-smoke-token`을 읽어 네 번째 줄로 보낸다. 기본값은 `false`이며 이때는 빈 줄을 보낸다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
 
-운영 호스트의 임시 디렉터리에 배포 스크립트, 이미지 목록, Compose 및 생성한 설정을 전송한다. 일반 배포에서만 주소와 프로젝트를 `smoke.env`에 기록하고 임시 디렉터리와 함께 정리한다. `production.env`와 `docs-hunter.yaml`은 릴리스별로 보관해 복구 시 이전 값을 사용한다. 최초 설치는 `BOOTSTRAP`을 선택한 경우에만 허용한다. [deploy.sh](../deploy/deploy.sh)가 기존 PostgreSQL에 마이그레이션을 실행하고 서비스를 갱신한다. 최초 설치는 Compose 준비 확인 후 [첫 계정과 프로젝트 권한 설정](../apps/mcp/src/bootstrap.ts)에 성공해야 `current`를 갱신한다. `SMOKE_PROJECT`는 사용하지 않는다. 일반 배포는 운영 스모크까지 성공해야 `current`를 갱신한다. 원격 명령이 실패하면 빌드도 실패한다. 이미 게시한 이미지와 보관한 파일은 유지된다.
+운영 호스트의 임시 디렉터리에 배포 스크립트, 이미지 목록, Compose 및 생성한 설정을 전송한다. 운영 스모크를 실행할 때만 주소와 프로젝트를 `smoke.env`에 기록하고 임시 디렉터리와 함께 정리한다. `production.env`와 `docs-hunter.yaml`은 릴리스별로 보관해 복구 시 이전 값을 사용한다. 최초 설치는 `BOOTSTRAP`을 선택한 경우에만 허용한다. [deploy.sh](../deploy/deploy.sh)가 기존 PostgreSQL에 마이그레이션을 실행하고 서비스를 갱신한다. 최초 설치는 Compose 준비 확인 후 [첫 계정과 프로젝트 권한 설정](../apps/mcp/src/bootstrap.ts)에 성공해야 `current`를 갱신한다. `SMOKE_PROJECT`는 사용하지 않는다. 일반 배포는 서비스 준비 확인 후 `current`를 갱신한다. `SMOKE_TEST`를 선택하면 운영 스모크까지 성공해야 `current`를 갱신한다. 원격 명령이 실패하면 빌드도 실패한다. 이미 게시한 이미지와 보관한 파일은 유지된다.
 
 ## 실패와 종료 처리
 

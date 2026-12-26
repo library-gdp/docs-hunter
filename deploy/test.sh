@@ -61,7 +61,9 @@ case "$1" in
         })' || exit 1
       [[ ${FAIL:-} != bootstrap ]] || exit 1
     fi
-    if [[ $* == *"120 app worker" && ${FAIL:-} == health ]]; then exit 1; fi
+    if [[ $* == *"120 app worker" && ${FAIL:-} == health ]]; then
+      [[ ${5%/*} == "${HEALTHY_RELEASE:-}" ]] || exit 1
+    fi
     if [[ $* == *"app node --input-type=module"* ]]; then
       if [[ ${FAIL:-} == busy ]]; then exit 1; fi
       if [[ ${FAIL:-} == race ]] && grep -q ' stop worker$' "$RELEASE_ROOT/log"; then exit 1; fi
@@ -192,7 +194,7 @@ mkdir host/tmp
 export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
 : > host/log
 export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
-export BOOTSTRAP=false CODEX_HOME=/srv/login CODEX_UID=1201 CODEX_GID=1202
+export BOOTSTRAP=false SMOKE_TEST=true CODEX_HOME=/srv/login CODEX_UID=1201 CODEX_GID=1202
 export WEB_URL=https://web.test
 export SMOKE_PROJECT=smoke-test SMOKE_TOKEN='secret-$token' EXPECT_URL=$WEB_URL/mcp
 unset SMOKE_MCP_URL
@@ -255,6 +257,20 @@ if RELEASE_ROOT=$temp/fresh bash deploy/production.sh; then exit 1; fi
   if bash deploy/production.sh; then exit 1; fi
   unset AUTH_USERNAME AUTH_PASSWORD BOOTSTRAP_PROJECT
   export BOOTSTRAP=false
+  unset SMOKE_TEST
+  for mode in default false; do
+    before=$(readlink fresh/current)
+    if [[ $mode == false ]]; then export SMOKE_TEST=false; fi
+    FAIL=smoke bash deploy/production.sh >output
+    grep -q 'SMOKE_TEST=false' output
+    [[ $(readlink fresh/current) != "$before" ]]
+    if grep -qx smoke fresh/log; then exit 1; fi
+  done
+  before=$(readlink fresh/current)
+  if HEALTHY_RELEASE="$before" FAIL=health bash deploy/production.sh; then exit 1; fi
+  [[ $(readlink fresh/current) == "$before" && $(tail -1 fresh/log) == *"$before/compose.yaml"* ]]
+  if SMOKE_TEST=invalid bash deploy/production.sh; then exit 1; fi
+  export SMOKE_TEST=true
   if SMOKE_PROJECT=smoke-test bash deploy/production.sh 2>error; then exit 1; fi
   grep -q SMOKE_TOKEN error
   if SMOKE_TOKEN=valid bash deploy/production.sh 2>error; then exit 1; fi
