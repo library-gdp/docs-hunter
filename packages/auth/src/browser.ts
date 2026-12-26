@@ -22,10 +22,12 @@ export const esc = (value: string) =>
 export function page(c: Context, title: string, content: string) {
   c.header(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
   )
   return c.html(`<!doctype html><html lang="ko"><meta charset=utf-8>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any">
 <title>${title} · docs-hunter</title>
 <style>
 body{font:16px/1.65 system-ui;color:#292727;margin:auto;padding:10vh 22px;max-width:460px;overflow-wrap:anywhere}
