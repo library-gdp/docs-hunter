@@ -19,6 +19,20 @@ echo "$*" >> "$RELEASE_ROOT/log"
 case "$1" in
   login) read -r password; [[ $password == test ]] ;;
   tag) ;;
+  container)
+    case "$*" in
+      'container ls -aq') echo container1 ;;
+      'container inspect --format {{.Image}} container1')
+        [[ ${FAIL:-} != inspect ]] || exit 1
+        echo sha256:active ;;
+      *) exit 1 ;;
+    esac ;;
+  image)
+    case "$2" in
+      ls) cat "$RELEASE_ROOT/images" ;;
+      rm) [[ ${FAIL:-} != rm || $3 != docs-hunter-ci-app:* ]] ;;
+      *) exit 1 ;;
+    esac ;;
   push)
     printf 'tag: digest: sha256:%064d size: 42\n' 0
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
@@ -83,6 +97,35 @@ for image in app codex; do
   grep -Fxq "push $repo:$IMAGE_TAG" host/log
   grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
 done
+# Clean up past and partial builds without touching production or manual tags.
+old=${IMAGE_TAG%-*}-0
+cat > host/images <<EOF
+docs-hunter-ci-app $old sha256:old
+org/docs-hunter-app $old sha256:old
+docs-hunter-ci-codex $IMAGE_TAG sha256:partial
+org/docs-hunter-codex $old sha256:active
+docs-hunter-ci-codex $old sha256:active
+docs-hunter-ci-app local sha256:manual
+docs-hunter-ci-app ${old}x sha256:manual
+docs-hunter-app $old sha256:manual
+other/docs-hunter-app $old sha256:other
+EOF
+cleanup_images() {
+  CONTAINER_REGISTRY=docker.io CONTAINER_REPOSITORY=org/docs-hunter sh deploy/cleanup-images.sh
+}
+: > host/log
+if FAIL=inspect cleanup_images; then exit 1; fi
+if grep -q '^image rm' host/log; then exit 1; fi
+for failure in none rm; do
+  : > host/log
+  if FAIL=$failure cleanup_images; then [[ $failure == none ]]; else [[ $failure == rm ]]; fi
+  diff -u - <(grep '^image rm' host/log) <<EOF
+image rm docs-hunter-ci-app:$old
+image rm org/docs-hunter-app:$old
+image rm docs-hunter-ci-codex:$IMAGE_TAG
+EOF
+done
+: > host/log
 reject() {
   if bash deploy/deploy.sh; then echo 'unexpected success' >&2; exit 1; fi
 }

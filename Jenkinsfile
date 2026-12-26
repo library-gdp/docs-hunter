@@ -123,7 +123,17 @@ pipeline {
   }
   post {
     cleanup {
-      deleteDir()
+      script {
+        try {
+          if (env.IMAGE_TAG && fileExists('deploy/cleanup-images.sh')) {
+            if (sh(script: 'sh deploy/cleanup-images.sh', returnStatus: true) != 0) {
+              echo 'Warning: CI image cleanup incomplete. Check Docker logs above.'
+            }
+          }
+        } finally {
+          deleteDir()
+        }
+      }
     }
   }
 }
