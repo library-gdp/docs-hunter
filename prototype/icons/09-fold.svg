@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
+  <title>접힌 책갈피</title>
+  <rect width="64" height="64" rx="18" fill="#ec552b"/>
+  <path d="M15 10h22l12 12v33L32 45 15 55Z"/>
+  <path fill="#ffb397" d="M37 10v12h12Z"/>
+  <path fill="#222732" d="M30 21h7l-5 9h9L27 44l3-10h-7Z"/>
+</svg>

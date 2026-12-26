@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
+  <title>색인 D</title>
+  <rect width="64" height="64" rx="18" fill="#ec552b"/>
+  <path fill-rule="evenodd" d="M14 11h17a21 21 0 0 1 0 42H14Zm11 10v22h6a11 11 0 0 0 0-22Z"/>
+  <path fill="#222732" d="M27 11h10v17l-5-4-5 4Z"/>
+</svg>

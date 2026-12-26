@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#fff">
+  <title>문서 더미</title>
+  <rect width="64" height="64" rx="18" fill="#ec552b"/>
+  <g transform="translate(0 -3)">
+    <path fill="#ffb397" d="m8 41 24 12 24-12v6L32 59 8 47Z"/>
+    <path d="m8 31 24 12 24-12v6L32 49 8 37ZM8 24 32 12 56 24 32 36Z"/>
+    <path fill="#222732" d="m32 12 12 6-12 6-12-6Z"/>
+  </g>
+</svg>
