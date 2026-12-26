@@ -1,6 +1,6 @@
 import { argon2, createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { Pool } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 import { parse } from 'yaml'
 import { z } from 'zod'
 
@@ -39,7 +39,7 @@ export function passwordHash(message: string, nonce: Buffer) {
   })
 }
 
-export async function provision(db: Pool, realm: string, username: string, password: string) {
+export async function provision(db: Pool | PoolClient, realm: string, username: string, password: string) {
   if (!realm?.trim() || !username?.trim() || !password)
     throw new Error('Missing account information')
   const salt = randomBytes(16)
@@ -51,7 +51,7 @@ export async function provision(db: Pool, realm: string, username: string, passw
 }
 
 export async function authenticate(
-  db: Pool,
+  db: Pool | PoolClient,
   name: string,
   password: string,
 ): Promise<string | null> {

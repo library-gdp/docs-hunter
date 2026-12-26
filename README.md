@@ -78,7 +78,7 @@ Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기�
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
 Codex의 모델·인증 통신용 네트워크에는 다른 서비스를 연결하지 않는다. 신뢰하는 단일 호스트에서만 사용한다.
 
-Jenkins 배포에서는 [Folder Properties와 DB 자격 증명](deploy/README.md#5-운영-postgresql-자격-증명)으로 접속 문자열을 자동 생성한다.
+Jenkins 배포에서는 [Folder Properties와 DB 자격 증명](deploy/README.md#5-운영-자격-증명)으로 접속 문자열을 자동 생성한다.
 수동 배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`)와 `DATABASE_URL`을 설정한다.
 PostgreSQL에 전용 데이터베이스와 마이그레이션 권한이 있는 계정을 준비한다. 주소는 앱과 워커 컨테이너에서
 접속할 수 있어야 한다. 컨테이너의 `localhost`는 컨테이너 자신을 가리킨다. 암호의 특수 문자는 URL 인코딩한다.
@@ -118,7 +118,9 @@ docker compose up -d --no-deps --wait app worker
 docker compose ps
 ```
 
-계정을 만들려면 관리자 셸에서 다음을 실행한다. 예시는 사용자 `alice`에게 같은 인증
+Jenkins 최초 설치에서는 [운영 자격 증명](deploy/README.md#5-운영-자격-증명)에 `docs-hunter-prod-bootstrap`을 등록하고 `BOOTSTRAP`을 선택하면 첫 계정과 `team` 영역의 프로젝트(기본값 `docs-hunter`)가 생성되고 읽기·쓰기 권한이 부여된다.
+
+수동 설치 또는 추가 계정 생성 시 관리자 셸에서 다음을 실행한다. 예시는 사용자 `alice`에게 같은 인증
 영역의 `example` 프로젝트 읽기·쓰기 권한을 부여한다. 기존 계정에는 두 번째 명령
 블록만 실행한다. 프로젝트 이름과 사용자 이름은 실제 값으로 바꾼다.
 

@@ -5,7 +5,7 @@ import { database, hash, loadConfig, random } from './common'
 import { tokens } from './tokens'
 
 export type { Identity } from './tokens'
-export { provision, loadConfig } from './common'
+export { authenticate, provision, loadConfig } from './common'
 
 export function createAuth(cfg = loadConfig(), db = database()) {
   const api = tokens(db, cfg)

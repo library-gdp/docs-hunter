@@ -34,6 +34,7 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | `CODEX_HOME` | 호스트의 전용 로그인 디렉터리 절대 경로. 예시 `/var/lib/docs-hunter/codex`. 경로 요소에는 영문, 숫자, 점, 밑줄, 하이픈 사용 |
 | `CODEX_UID`, `CODEX_GID` | 전용 계정의 양수 UID와 GID를 각각 등록. 예시 `1001`, `1001` |
 | `WEB_URL` | 웹 HTTPS origin. 예시 `https://docs.example.com`. 경로와 끝 슬래시를 붙이지 않는다. |
+| `BOOTSTRAP_PROJECT` | 최초 설치 시 만들 프로젝트 이름. 생략하면 `docs-hunter`. 슬래시와 역슬래시는 허용하지 않는다. |
 | `SMOKE_PROJECT` | 일반 배포에만 필요한 스모크 전용 프로젝트. 예시 `smoke-test` |
 
 **Expose these properties at build start**를 활성화하고 저장한다. 빌드 시작부터 Agent 설정에서 `DOCKER_GID`를 참조할 수 있으므로 Jenkinsfile에 `withFolderProperties()`를 추가할 필요가 없다. 같은 이름의 빌드 매개변수로 값을 덮어쓰지 않도록 한다.
@@ -72,6 +73,8 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 ### 5. 운영 자격 증명
 
+최초 설치 전에 Jenkins의 `docs-hunter` 폴더에 **Username with password** 형식으로 ID `docs-hunter-prod-bootstrap`을 등록한다. Username과 Password에 Web과 MCP에서 사용할 첫 사용자의 아이디와 비밀번호를 입력한다. 두 값 모두 줄바꿈 없이 입력한다. `AUTH_USERNAME`, `AUTH_PASSWORD`를 Folder Properties나 서버 환경 파일에 따로 설정할 필요가 없다. 일반 배포는 이 자격 증명을 읽지 않는다.
+
 최초 설치가 끝난 뒤 첫 일반 배포 전에 `docs-hunter` 폴더에 **Secret text** 형식으로 ID `docs-hunter-prod-smoke-token`을 등록한다. 스모크 프로젝트 읽기와 쓰기만 허용한 계정의 MCP 액세스 토큰을 사용한다. 만료 전에 갱신한다.
 
 `docs-hunter` 폴더의 Credentials에 **Username with password** 형식으로 ID `docs-hunter-prod-postgres`를 등록한다. Username에는 마이그레이션 권한이 있는 운영 DB 계정, Password에는 인코딩 전 비밀번호를 입력한다. Deploy Production에서만 `POSTGRES_USER`와 `POSTGRES_PASSWORD`로 바인딩한다.
@@ -102,10 +105,10 @@ Publish 성공 즉시 Deploy Production이 SSH로 배포한다. **Build Now도 �
 기존 설치에서 처음 전환할 때는 이전 릴리스 복구용으로 호스트의 공용 `production.env`와 지정된 YAML을 유지한다. 전환 후에는 Jenkins 설정을 변경하고 다시 빌드한다. Jenkins는 공용 `smoke.env`를 읽지 않는다. 수동 배포는 기존처럼 루트의 `production.env`(DB 접속 문자열과 `CONFIG_FILE` 포함)와 `smoke.env`(주소, 프로젝트, 토큰)를 사용한다. 두 파일은 0600으로 관리한다.
 
 1. main 반영 전에 별도 격리 환경에서 [실제 공급자 검증](../docs/tech-stack.md)을 끝낸다. 운영 DB 백업을 복원한 환경에서 새 스키마에 이전 이미지가 동작하고 운영 설정과 호환되는지 확인한다. 호환되지 않으면 자동 배포를 중지한다. 쓰기 중단 시점, 백업 복원과 데이터 대조, 이전 버전 재기동 순서를 별도 검증하고 호환 가능한 단계로 변경을 나눈다.
-2. 기본 빌드는 `RECOVERY=compatible`로 기존 `current`를 요구한다. 최초 설치에만 **Build with Parameters → BOOTSTRAP**을 선택한다. `current`가 있으면 최초 설치를 거부한다. Jenkins 최초 설치는 `SMOKE_PROJECT`와 `docs-hunter-prod-smoke-token` 없이 실행한다. 설치 후 [계정 생성과 프로젝트 권한 부여](../README.md#운영-compose)를 진행하고 MCP 로그인을 승인한다. 다음 배포 전까지 프로젝트 이름과 발급받은 토큰을 Jenkins에 등록하고 `BOOTSTRAP`을 해제한다. 기존 Compose 관리 DB는 아래 수동 전환 절차를 따른다.
+2. 기본 빌드는 `RECOVERY=compatible`로 기존 `current`를 요구한다. 최초 설치에만 **Build with Parameters → BOOTSTRAP**을 선택한다. `current`가 있으면 최초 설치를 거부한다. Jenkins 최초 설치는 `SMOKE_PROJECT`와 `docs-hunter-prod-smoke-token` 없이 실행한다. 설치가 끝나면 등록한 계정으로 `WEB_URL`에 로그인할 수 있다. 다음 배포 전까지 [스모크 전용 계정과 프로젝트 권한](../README.md#운영-compose)을 준비하고 MCP 로그인을 승인한다. 스모크 프로젝트 이름과 발급받은 토큰을 Jenkins에 등록하고 `BOOTSTRAP`을 해제한다. 기존 Compose 관리 DB는 아래 수동 전환 절차를 따른다.
 3. 운영자는 빌드 전에 스모크 외 쓰기를 차단하고 대기열과 미회수 작업이 비었는지 확인한다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 앱 이미지로 `DATABASE_URL`에 마이그레이션을 한 번 실행한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
-4. Jenkins 최초 설치는 Compose가 Codex와 앱의 헬스체크 통과 및 워커 기동을 확인하면 운영 스모크를 생략한다. 외부 HTTPS 경로와 실제 렌더링은 이 단계에서 확인하지 않는다. 일반 배포에서는 서비스 상태 확인 후 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
-5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose, 이미지와 해당 릴리스 설정을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 실패 시 앱을 중지한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
+4. Jenkins 최초 설치는 Compose가 Codex와 앱의 헬스체크 통과 및 워커 기동을 확인하면 `team` 영역에 첫 계정과 `BOOTSTRAP_PROJECT` 프로젝트를 만들고 읽기·쓰기를 허용한다. 계정과 권한은 한 트랜잭션으로 저장한다. 기존 계정이나 프로젝트가 있으면 같은 자격 증명과 프로젝트 권한이 확인되는 경우에만 재시도에 성공한다. 기존 비밀번호나 권한은 변경하지 않는다. 최초 설치에서는 운영 스모크를 생략한다. 외부 HTTPS 경로와 실제 렌더링은 이 단계에서 확인하지 않는다. 일반 배포에서는 서비스 상태 확인 후 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
+5. 성공 시에만 `current` 링크를 교체한다. 갱신 또는 스모크 실패 시 이전 Compose, 이미지와 해당 릴리스 설정을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 중 서비스 기동이나 계정 생성이 실패하면 앱을 중지한다. 이미 `current`가 있는 이전 설치에 첫 사용자가 없다면 링크를 유지하고 [수동 계정 생성과 권한 부여](../README.md#운영-compose)를 사용한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
 
 ## Compose에서 관리하던 PostgreSQL 전환
 

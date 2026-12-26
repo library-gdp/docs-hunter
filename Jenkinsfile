@@ -1,7 +1,7 @@
 pipeline {
   agent { label 'docker-host' }
   parameters {
-    booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 설치 전용 (current가 없어야 함, 운영 스모크 생략)')
+    booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 계정·프로젝트 생성 (current가 없어야 함, 운영 스모크 생략)')
   }
   options {
     disableConcurrentBuilds()
@@ -110,7 +110,9 @@ pipeline {
         ]) {
           script {
             if (params.BOOTSTRAP) {
-              sh 'BOOTSTRAP=true bash deploy/production.sh'
+              withCredentials([usernamePassword(credentialsId: 'docs-hunter-prod-bootstrap', usernameVariable: 'AUTH_USERNAME', passwordVariable: 'AUTH_PASSWORD')]) {
+                sh 'BOOTSTRAP=true bash deploy/production.sh'
+              }
             } else {
               withCredentials([string(credentialsId: 'docs-hunter-prod-smoke-token', variable: 'SMOKE_TOKEN')]) {
                 sh 'BOOTSTRAP=false bash deploy/production.sh'

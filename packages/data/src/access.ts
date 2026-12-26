@@ -8,7 +8,7 @@ export interface Identity {
 }
 
 // Administrative provisioning only. Uploads never create projects or grant access.
-export async function provisionProject(pool: Pool, grant: {
+export async function provisionProject(pool: Pool | PoolClient, grant: {
   realm: string, userId: string, project: string, read: boolean, write: boolean
 }): Promise<string> {
   parse(schemas.list_workflow_runs, { project: grant.project })
