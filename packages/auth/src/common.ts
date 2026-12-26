@@ -9,11 +9,11 @@ const secure = z.url({ protocol: /^https$/ }).refine((s) => {
   return !u.username && !u.password && !u.hash && !u.search
 })
 const origin = secure.refine((s) => s === new URL(s).origin)
-const config = z.object({
-  issuer: origin,
-  web: origin,
-  mcp: secure,
-})
+const config = z.object({ web: origin }).transform(({ web }) => ({
+  web,
+  issuer: web,
+  mcp: web + '/mcp',
+}))
 export type Config = z.infer<typeof config>
 
 export function loadConfig(): Config {

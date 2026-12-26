@@ -7,7 +7,7 @@ import { createAuth } from './index'
 import { issuer } from './issuer'
 
 const cfg = {
-  issuer: 'https://auth.example',
+  issuer: 'https://docs.example',
   web: 'https://docs.example',
   mcp: 'https://docs.example/mcp',
 }
@@ -80,7 +80,7 @@ describe.skipIf(!pg)('OAuth and BFF against PostgreSQL', () => {
         method: form ? 'POST' : 'GET',
         body: form && new URLSearchParams(form),
       })
-      const res = url.origin === cfg.web ? await auth.bff(req) : await app.fetch(req)
+      const res = url.pathname.startsWith('/auth/') ? await auth.bff(req) : await app.fetch(req)
       for (const entry of res.headers.getSetCookie()) {
         expect(entry).toMatch(/HttpOnly/i)
         expect(entry).toMatch(/Secure/i)

@@ -24,8 +24,8 @@ pnpm test
 1. `pnpm migrate`가 인증 → 문서 → 워커 순서로 완료되고 다시 실행해도 성공해야 한다.
 2. 타입 검사와 테스트가 통과하고 PostgreSQL 통합 테스트가 생략되지 않았는지 확인한다.
 3. `pnpm --filter @hunter/web dev`로 웹을 시작한다. 다른 터미널에서 예시 설정 기준으로
-   `curl -fsS -H 'Host: auth.example' http://localhost:3000/.well-known/oauth-authorization-server`를 실행해
-   응답의 `issuer`가 [설정 파일](docs-hunter.yaml)의 `auth.issuer`와 같은지 확인한다.
+   `curl -fsS -H 'Host: docs.example' http://localhost:3000/.well-known/oauth-authorization-server`를 실행해
+   응답의 `issuer`가 [설정 파일](docs-hunter.yaml)의 `auth.web`과 같은지 확인한다.
 
 실제 로그인에는 예시 주소를 서비스의 HTTPS 주소로 바꾸고 각 서버 앞에 TLS 프록시를 둔다.
 계정 생성 시에만 `AUTH_REALM`, `AUTH_USERNAME`, `AUTH_PASSWORD`를 환경에 제공해
@@ -42,7 +42,7 @@ ChatGPT로 로그인한다. 해당 계정으로 `pnpm --filter @hunter/codex sta
 
 Linux에서 Docker Engine 25 이상, Compose 2.24.4 이상, Bash, OpenSSL을 준비한다.
 저장소 루트에서 위 버전의 Node.js와 pnpm으로 다음을 실행한다. 호스트의
-18870, 15432, 14443, 14444 포트가 비어 있어야 한다.
+18870, 15432, 14443 포트가 비어 있어야 한다.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -66,15 +66,14 @@ Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한�
 [Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
 
 게시 직후 CD 컨테이너가 같은 Jenkins 노드의 호스트 OS에 SSH로 접속해 [운영 배포와 스모크 테스트](deploy/README.md#운영-배포-절차)를 자동 실행한다.
-최초 설치와 기존 DB 분리는 수동으로 진행한다. [설정 파일](docs-hunter.yaml)은 운영 호스트에 둔다.
-설정에서 `auth.web`, `auth.mcp`, `auth.issuer`를 실제 HTTPS 주소로 교체하고
+Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
 
 운영 Compose는 앱, 워커, Codex 세 컨테이너를 실행한다. 앱과 워커는 기존 외부 Docker 네트워크 `docs-hunter-net`을 통해 독립 PostgreSQL 컨테이너에 연결한다.
-두 HTTPS 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
+서비스 도메인의 모든 요청을 `127.0.0.1:8870`으로 전달한다.
 `app`은 문서 도메인의 `/mcp`와 `/.well-known/oauth-protected-resource/mcp`를 MCP로 보낸다.
-웹은 문서 화면과 API를 제공하고, `auth.issuer` 도메인에서는 OAuth 메타데이터, 인가, 등록, 토큰 요청만 처리한다.
+웹은 같은 도메인에서 문서 화면과 API, OAuth 메타데이터, 인가, 등록, 토큰 요청을 처리한다. 다른 Host는 404로 거절한다.
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
 Codex의 모델·인증 통신용 네트워크에는 다른 서비스를 연결하지 않는다. 신뢰하는 단일 호스트에서만 사용한다.
 
