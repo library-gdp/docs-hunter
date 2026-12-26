@@ -18,16 +18,22 @@ trap 'rm -rf "$config"' EXIT
 database_url=$(node deploy/database-url.mjs)
 unset POSTGRES_USER POSTGRES_PASSWORD
 node deploy/production-config.mjs "$config"
-token=$SMOKE_TOKEN
-unset SMOKE_TOKEN
+# Keep the third SSH header line empty during initial installation.
+token=
+settings=(production.env docs-hunter.yaml)
 case ${BOOTSTRAP:-false} in
   true) recovery=bootstrap ;;
-  false) recovery=compatible ;;
+  false)
+    recovery=compatible
+    token=$SMOKE_TOKEN
+    settings+=(smoke.env)
+    ;;
   *) exit 1 ;;
 esac
+unset SMOKE_TOKEN
 {
   printf '%s\n' "$recovery" "$database_url" "$token"
-  tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} -C "$config" production.env docs-hunter.yaml smoke.env
+  tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} -C "$config" "${settings[@]}"
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \

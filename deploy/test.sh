@@ -38,6 +38,7 @@ case "$1" in
     if [[ ${CHECK_DATABASE:-} == 1 ]]; then
       [[ ${DATABASE_URL:-} == 'postgresql://test%40user:p%40ss%3A%2F%24%23%25@postgres.example:22574/docs%20test' ]] || exit 1
     fi
+    if [[ $* == *"120 app worker" && ${FAIL:-} == health ]]; then exit 1; fi
     if [[ $* == *"app node --input-type=module"* ]]; then
       if [[ ${FAIL:-} == busy ]]; then exit 1; fi
       if [[ ${FAIL:-} == race ]] && grep -q ' stop worker$' "$RELEASE_ROOT/log"; then exit 1; fi
@@ -182,8 +183,23 @@ grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
 [[ $(stat -c %a "$previous/docs-hunter.yaml") == 644 ]]
 mkdir -p fresh/tmp
 if RELEASE_ROOT=$temp/fresh bash deploy/production.sh; then exit 1; fi
-RELEASE_ROOT=$temp/fresh BOOTSTRAP=true bash deploy/production.sh
-if RELEASE_ROOT=$temp/fresh BOOTSTRAP=true bash deploy/production.sh; then exit 1; fi
+(
+  export RELEASE_ROOT=$temp/fresh BOOTSTRAP=true
+  unset SMOKE_TOKEN SMOKE_PROJECT
+  if FAIL=health bash deploy/production.sh; then exit 1; fi
+  [[ ! -L fresh/current && $(tail -1 fresh/log) == *" stop app" ]]
+  bash deploy/production.sh
+  [[ -L fresh/current && $(tail -1 fresh/log) == *"120 app worker" ]]
+  if grep -qx smoke fresh/log; then exit 1; fi
+  if bash deploy/production.sh; then exit 1; fi
+  export BOOTSTRAP=false
+  if SMOKE_PROJECT=smoke-test bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q SMOKE_TOKEN error
+  if SMOKE_TOKEN=valid bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q SMOKE_PROJECT error
+  SMOKE_TOKEN='secret-$token' SMOKE_PROJECT=smoke-test bash deploy/production.sh
+  [[ $(tail -1 fresh/log) == smoke ]]
+)
 : > host/log
 if CODEX_UID=1300 FAIL=smoke bash deploy/production.sh; then exit 1; fi
 [[ $(tail -1 host/log) == *"$previous/production.env"* ]]

@@ -1,7 +1,7 @@
 pipeline {
   agent { label 'docker-host' }
   parameters {
-    booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 설치 전용 (current가 없어야 함)')
+    booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 설치 전용 (current가 없어야 함, 운영 스모크 생략)')
   }
   options {
     disableConcurrentBuilds()
@@ -104,12 +104,19 @@ pipeline {
       }
       steps {
         withCredentials([
-          string(credentialsId: 'docs-hunter-prod-smoke-token', variable: 'SMOKE_TOKEN'),
           usernamePassword(credentialsId: 'docs-hunter-prod-postgres', usernameVariable: 'POSTGRES_USER', passwordVariable: 'POSTGRES_PASSWORD'),
           sshUserPrivateKey(credentialsId: 'docs-hunter-prod-ssh', keyFileVariable: 'PROD_KEY', usernameVariable: 'PROD_USER'),
           file(credentialsId: 'docs-hunter-prod-known-hosts', variable: 'PROD_KNOWN_HOSTS')
         ]) {
-          sh 'bash deploy/production.sh'
+          script {
+            if (params.BOOTSTRAP) {
+              sh 'BOOTSTRAP=true bash deploy/production.sh'
+            } else {
+              withCredentials([string(credentialsId: 'docs-hunter-prod-smoke-token', variable: 'SMOKE_TOKEN')]) {
+                sh 'BOOTSTRAP=false bash deploy/production.sh'
+              }
+            }
+          }
         }
       }
     }

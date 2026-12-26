@@ -6,10 +6,12 @@ database_url=
 smoke_file=smoke.env
 if [[ ${1:-} == --jenkins ]]; then
   smoke_file=$PWD/smoke.env
-  [[ -s $smoke_file ]]
   IFS= read -r database_url
   IFS= read -r token
-  [[ $database_url == postgresql://?* && -n $token ]]
+  [[ $database_url == postgresql://?* ]]
+  if [[ ${RECOVERY:?} != bootstrap ]]; then
+    [[ -s $smoke_file && -n $token ]]
+  fi
 elif [[ ${1:-} == --database-stdin ]]; then
   IFS= read -r database_url
   [[ $database_url == postgresql://?* ]]
@@ -138,7 +140,11 @@ fi
 trap recover EXIT
 activate "$candidate"
 if [[ ${1:-} == --jenkins ]]; then
-  SMOKE_TOKEN="$token" timeout 480 node --env-file="$smoke_file" "$candidate/smoke.mjs"
+  if [[ $RECOVERY == bootstrap ]]; then
+    echo "Initial installation passed Compose readiness checks. Skipping production smoke test."
+  else
+    SMOKE_TOKEN="$token" timeout 480 node --env-file="$smoke_file" "$candidate/smoke.mjs"
+  fi
 else
   if [[ $RECOVERY == bootstrap && ! -s smoke.env ]]; then
     echo "Provision the smoke account and install $root/smoke.env within 15 minutes."
