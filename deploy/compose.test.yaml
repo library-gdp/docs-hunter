@@ -13,6 +13,7 @@ services:
       timeout: 5s
       retries: 30
   app:
+    networks: !override [default]
     ports: !override ["127.0.0.1:18870:8870"]
     depends_on:
       db:
