@@ -31,17 +31,19 @@ function setup() {
       webSession: vi.fn(async () => ({ token: 'valid', csrf: 'hidden', expiresInMs: 300 })),
     },
     data: {
+      createProject: vi.fn(async () => project),
       projects: vi.fn(async () => [project]),
       list_documents: vi.fn(async () => ({ documents: [row], count: 1 })),
       history: vi.fn(async () => [row]),
       version: vi.fn(async () => row),
     },
+    webOrigin: 'https://docs.example',
     pollMs: 123,
   }
 }
 
 describe('web API', () => {
-  it('requires the web bearer even when called through the BFF; never returns bearer or csrf', async () => {
+  it('requires the web bearer even when called through the BFF; keeps the bearer private and sends CSRF only in the open response header', async () => {
     const service = setup()
     expect((await webApi(service, null, endpoint, false)).status).toBe(401)
     expect(service.data.projects).not.toHaveBeenCalled()
@@ -50,6 +52,7 @@ describe('web API', () => {
       new Request('https://docs.example', { headers: { 'X-Open': '1' } }),
       endpoint,
     )
+    expect(response.headers.get('X-CSRF-Token')).toBe('hidden')
     expect(response.headers.get('Cache-Control')).toContain('no-store')
     expect(response.headers.get('X-Expires-In-Ms')).toBe('300')
     expect(await response.json()).toEqual({
@@ -63,10 +66,29 @@ describe('web API', () => {
     expect(service.auth.touch).toHaveBeenCalledExactlyOnceWith(identity)
   })
 
+  it('requires the configured origin and session CSRF token for project creation', async () => {
+    const service = setup()
+    const create = (origin: string, csrf: string) => browserApi(service,
+      new Request('https://docs.example/bff/projects', {
+        method: 'POST', headers: { Origin: origin, 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ project: 'example' }),
+      }), ['projects'])
+    expect((await create('https://other.example', 'hidden')).status).toBe(403)
+    expect((await create(service.webOrigin, 'wrong')).status).toBe(403)
+    expect(service.data.createProject).not.toHaveBeenCalled()
+    expect((await create(service.webOrigin, 'hidden')).status).toBe(201)
+    expect(service.auth.verify).toHaveBeenCalledWith('Bearer valid', 'web')
+    expect(service.data.createProject).toHaveBeenCalledWith(identity, { project: 'example' })
+    service.data.createProject.mockRejectedValue(new DataError('PROJECT_EXISTS', 409))
+    expect((await create(service.webOrigin, 'hidden')).status).toBe(409)
+  })
+
   it('never extends sessions on polls or checks', async () => {
     const service = setup()
     const request = new Request('https://docs.example', { headers: { 'X-Poll': '1' } })
-    expect((await browserApi(service, request, endpoint)).headers.get('X-Poll-Ms')).toBe('123')
+    const poll = await browserApi(service, request, endpoint)
+    expect(poll.headers.get('X-Poll-Ms')).toBe('123')
+    expect(poll.headers.has('X-CSRF-Token')).toBe(false)
     expect((await browserApi(service, request, ['session'])).status).toBe(204)
     expect(service.auth.touch).not.toHaveBeenCalled()
     expect(service.data.version).toHaveBeenCalledExactlyOnceWith(identity, {

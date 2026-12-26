@@ -147,6 +147,7 @@ describe.skipIf(!pg)('OAuth and BFF against PostgreSQL', () => {
       authorization_servers: [cfg.issuer],
     })
     const { approve, uri } = await mcp()
+    expect((await app.request(uri + '&scope=read%20project:create')).status).toBe(400)
     expect((await browser().authorize(uri, 'wrong')).status).toBe(401)
     expect(location(await browser().authorize(uri, password, 'deny'))).toContain(
       'error=access_denied',
@@ -205,6 +206,7 @@ describe.skipIf(!pg)('OAuth and BFF against PostgreSQL', () => {
     const token = bearer(session.token)
     expect(await auth.verify(token, 'mcp')).toBeNull()
     const identity = (await auth.verify(token, 'web'))!
+    expect(identity.scopes).toEqual(['read', 'project:create'])
     expect(identity.userId).toBe(user)
     await db.query(
       "update auth_tokens set issued=now()-interval '11 hours 59 minutes',expires=now()+interval '30 seconds' where id=$1",

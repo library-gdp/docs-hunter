@@ -57,6 +57,11 @@ it('serves an SDK client over HTTP and extends only successful authenticated req
     const { tools } = await client.listTools()
     expect(tools).toHaveLength(6)
     expect(tools.every(tool => tool.inputSchema.additionalProperties === false)).toBe(true)
+    for (const tool of tools.filter(tool => tool.name !== 'get_render_status')) {
+      expect(tool.inputSchema.properties?.project).toMatchObject({
+        description: expect.stringMatching(/docs-hunter:\/\/projects.*프로젝트 이름.*대소문자.*projectId/),
+      })
+    }
     expect((await client.listResources()).resources[0].uri).toBe('docs-hunter://projects')
     expect((await client.listResourceTemplates()).resourceTemplates).toHaveLength(2)
     expect((await client.listPrompts()).prompts).toHaveLength(2)

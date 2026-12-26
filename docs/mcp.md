@@ -27,6 +27,8 @@
 
 `project`에는 프로젝트 이름만 보낸다. 예를 들어 `docs-hunter://projects`에서 `{"projectId":"p1","project":"docs-hunter"}`를 선택했다면 업로드와 목록 조회에 `"project": "docs-hunter"`를 사용한다. 버전 링크와 리소스 URI에는 계속 `projectId`를 사용한다.
 
+업로드와 목록 조회 도구의 입력 스키마는 `project.description`에서 프로젝트 목록 URI와 이름 입력 예시, 대소문자 구분 규칙을 안내한다.
+
 서버는 검증된 인증 영역 안에서 프로젝트 이름의 대소문자를 구분해 조회하고 권한을 확인한다. 빈 이름, 공백뿐인 값, 경로 구분자(`/`, `\`)가 포함된 값은 `INVALID_PROJECT`로 거절한다.
 
 #### 공통 업로드 인자

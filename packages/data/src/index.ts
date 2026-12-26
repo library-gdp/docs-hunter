@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { withAccess, requireScope, type Identity } from './access.js'
-import { DataError, historyInput, parse, schemas, versionInput } from './input.js'
+import { createProjectInput, DataError, historyInput, parse, schemas, versionInput } from './input.js'
 import { columns, documentRow, joins, latest, receipt, type Row, type Version } from './rows.js'
 import { submit } from './submit.js'
 
@@ -34,6 +34,22 @@ export class DocumentService {
   async upload_workflow_document(identity: Identity, input: unknown) {
     return submit(this.pool, this.origin, identity, parse(schemas.upload_workflow_document, input),
       this.maxContentBytes)
+  }
+
+  async createProject(identity: Identity, input: unknown) {
+    requireScope(identity, 'project:create')
+    const { project } = parse(createProjectInput, input)
+    // Only a freshly inserted project can grant membership.
+    const { rows } = await this.pool.query<{ projectId: string }>(`
+      WITH created AS (
+        INSERT INTO projects (realm,name) VALUES ($1,$2)
+        ON CONFLICT (realm,name) DO NOTHING RETURNING id
+      )
+      INSERT INTO project_access (project_id,user_id,can_read,can_write)
+      SELECT id,$3,true,true FROM created RETURNING project_id "projectId"`,
+      [identity.realm, project, identity.userId])
+    if (!rows.length) throw new DataError('PROJECT_EXISTS', 409)
+    return { projectId: rows[0].projectId, project }
   }
 
   async projects(identity: Identity) {

@@ -4,7 +4,8 @@ import { z } from 'zod'
 
 type Services = {
   auth: Pick<ReturnType<typeof createAuth>, 'verify' | 'touch' | 'webSession'>
-  data: Pick<DocumentService, 'projects' | 'list_documents' | 'version' | 'history'>
+  data: Pick<DocumentService, 'projects' | 'createProject' | 'list_documents' | 'version' | 'history'>
+  webOrigin: string
   pollMs: number
 }
 
@@ -74,6 +75,16 @@ export async function browserApi(services: Services, request: Request, path: str
   try {
     const session = await services.auth.webSession(request)
     if (!session) return reject(401)
+    if (request.method === 'POST') {
+      if (path.length !== 1 || path[0] !== 'projects') return reject(404)
+      if (request.headers.get('Origin') !== services.webOrigin ||
+          request.headers.get('X-CSRF-Token') !== session.csrf) return reject(403)
+      const identity = await services.auth.verify('Bearer ' + session.token, 'web')
+      if (!identity) return reject(401)
+      const input = await request.json().catch(() => null)
+      const project = await services.data.createProject(identity, input)
+      return Response.json(project, { status: 201, headers })
+    }
     const check = path.length === 1 && path[0] === 'session'
     const response = check
       ? new Response(null, { status: 204, headers })
@@ -81,10 +92,11 @@ export async function browserApi(services: Services, request: Request, path: str
     if (!response.ok) return response
     const now = check ? session : await services.auth.webSession(request)
     if (!now) return reject(401)
+    if (!check && request.headers.has('X-Open')) response.headers.set('X-CSRF-Token', session.csrf)
     response.headers.set('X-Expires-In-Ms', String(now.expiresInMs))
     response.headers.set('X-Poll-Ms', String(services.pollMs))
     return response
-  } catch {
-    return reject(503)
+  } catch (error) {
+    return reject(error instanceof DataError ? error.status : 503)
   }
 }

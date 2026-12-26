@@ -13,6 +13,7 @@ import {
   type View,
   type Workspace,
 } from '../lib/explorer'
+import { ProjectPicker } from './project-picker'
 import { Detail } from './detail'
 import { Icon } from './icons'
 
@@ -25,6 +26,7 @@ function login() {
 export default function Viewer() {
   const [data, setData] = useState<Workspace>()
   const [request, setRequest] = useState<{ url: string; project?: boolean }>()
+  const [csrf, setCsrf] = useState('')
   const [error, setError] = useState(0)
   const [view, setView] = useState<View>('source')
   const [query, setQuery] = useState('')
@@ -75,6 +77,7 @@ export default function Viewer() {
         setData(workspace)
         opened = true
         if (action === 'open') {
+          setCsrf(response.headers.get('X-CSRF-Token') ?? '')
           pinned = doc ? path(doc) : '/'
           history.replaceState(null, '', pinned)
           if (!request || request.project) {
@@ -114,7 +117,7 @@ export default function Viewer() {
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if (event.key !== '/' || event.target === search.current) return
+      if (event.key !== '/' || event.target instanceof HTMLInputElement || document.querySelector('dialog[open]')) return
       event.preventDefault()
       collapse(false)
       showDetail(false)
@@ -241,25 +244,8 @@ export default function Viewer() {
             </svg>
             docs-hunter
           </header>
-          <label className="field">
-            <Icon name="repo" />
-            <select
-              id="project"
-              aria-label="프로젝트"
-              value={selected?.project ?? ''}
-              onChange={(event) => {
-                const id = projects.find((p) => p.project === event.target.value)?.projectId
-                if (id) setRequest({ url: '/projects/' + id, project: true })
-              }}
-            >
-              {projects.map((p) => (
-                <option key={p.projectId} value={p.project}>
-                  {p.project}
-                </option>
-              ))}
-              {!selected && <option value="">읽을 수 있는 프로젝트가 없습니다.</option>}
-            </select>
-          </label>
+          <ProjectPicker projects={projects} selected={selected} csrf={csrf}
+            select={id => setRequest({ url: '/projects/' + id, project: true })} />
           <label className="field">
             <Icon name="search" />
             <input
@@ -296,7 +282,11 @@ export default function Viewer() {
             <span id="count">{rows.length}</span>
           </div>
           <div id="list" data-view={view}>
-            {!rows.length ? (
+            {!documents.length ? (
+              <div className="empty">
+                {selected ? '아직 등록된 문서가 없습니다.' : '프로젝트를 선택하거나 새로 만들어 주세요.'}
+              </div>
+            ) : !rows.length ? (
               <div className="empty">
                 일치하는 문서가 없습니다.
                 <button
