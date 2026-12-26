@@ -6,9 +6,13 @@
 flowchart LR
   C[로컬 에이전트] -->|HTTPS로 원문 전송| M
   subgraph docs-hunter
-    M[문서 접수 서비스] -->|접수 트랜잭션| D[(원문 · 작업 · 결과)]
-    W[워커] -->|작업 선점 및 결과 기록| D
-    W --> S[렌더링 SDK]
+    M[문서 접수 서비스] -->|접수 트랜잭션| D[(메타데이터 · 작업)]
+    M -->|원문 저장| F[(공유 문서 볼륨)]
+    W[워커] -->|작업 선점 및 회수| D
+    W --> S[Codex 세션]
+    S <-->|원문 및 HTML| F
+    S -->|문서별 상태| D
+    V -->|본문| F
     V[웹 API] -->|권한 확인 후 조회| D
   end
   U[브라우저] --> V
@@ -22,14 +26,22 @@ flowchart LR
 
 ## 저장 및 조회
 
-초기안은 단일 관계형 DB의 작업 테이블을 큐로 사용한다. 이 방식은 접수와 작업 등록을 한 번에 커밋할 수 있다.
+PostgreSQL에는 메타데이터와 작업을 저장한다. 앱은 원문 파일을 먼저 기록하고 버전과 작업 등록을 커밋한다. 커밋 실패나 임대 만료로 참조되지 않는 파일이 남을 수 있다. 파일 목록을 사용자에게 직접 노출하지 않는다.
+
+```text
+DOCUMENT_ROOT/<project UUID>/{normal-document,task-document}/
+  raw/<directoryPath>/<version UUID>.txt
+  rendered/<directoryPath>/<version UUID>.<attempt>.html
+```
+
+디렉터리 경로는 접수 시 확정한다. 파일 시스템 길이 한도를 넘는 경로는 해시로 대체한다. 웹과 MCP는 프로젝트 권한을 확인하고 버전과 현재 시도 번호에서 파일 참조를 계산한다. HTML은 ready 상태에서만 읽는다.
 
 | 레코드 | 키 및 제약 |
 | --- | --- |
 | Project | ID, 인증 영역과 프로젝트 이름의 유일 조합 |
 | WorkflowRun | 프로젝트 ID와 runId의 유일 조합, 작업명 |
 | Document | ID, 프로젝트 ID, 종류. source는 프로젝트 내 Git 경로 유일, workflow는 WorkflowRun을 참조하고 매 접수마다 생성 |
-| Version | ID, 문서 ID, 문서별 증가 순번, 제목, 원문, 형식, 리비전 또는 실행 ID, 서버 접수 시각, 확정 directoryPath, renderPrompt, 검증된 HTML |
+| Version | ID, 문서 ID, 문서별 증가 순번, 제목, 형식, 리비전 또는 실행 ID, 서버 접수 시각, 확정 directoryPath, renderPrompt |
 | Job | ID, 버전 ID 유일, 상태, 시도 번호, 임대 만료 시각, 오류 코드, 호출자와 requestId의 유일 조합, 입력 지문 |
 
 일반 문서 upsert는 프로젝트와 Git 경로로 문서를 찾거나 생성하고, 같은 문서의 버전 할당을 직렬화한다. 서로 다른 요청 ID로 동시에 최초 등록해도 문서 하나에 두 버전을 기록한다. 작업별 문서는 실행만 재사용한다.

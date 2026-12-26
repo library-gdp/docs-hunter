@@ -156,6 +156,11 @@ reject 2>error
 grep -q 'Manual cutover required' error
 [[ ! -s host/log ]]
 cp deploy/compose.yaml "$previous/compose.yaml"
+sed -i '/DOCUMENT_ROOT/d' "$previous/compose.yaml"
+reject 2>error
+grep -q 'Manual volume cutover' error
+[[ ! -s host/log ]]
+cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
 [[ $(grep -c 'run --rm' host/log) == 1 && $(grep -c 'up -d --no-deps' host/log) == 0 ]]
 : > host/log

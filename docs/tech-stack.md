@@ -28,15 +28,15 @@
 
 ### 접수와 작업 선점
 
-[저장 설계](architecture.md)에 따라 문서별 버전 순번 할당, 원문 저장, 작업 등록을 한 트랜잭션에서 끝낸 뒤 응답한다. 호출자와 `requestId`의 유일 제약이 충돌하면 전체를 롤백하고 기존 입력 지문을 비교한다. 같은 요청은 기존 작업을 반환하고 다른 입력은 거절한다.
+[저장 설계](architecture.md)에 따라 원문 파일을 기록하고 문서별 버전과 작업 등록을 커밋한 뒤 응답한다. 호출자와 `requestId`의 유일 제약이 충돌하면 전체를 롤백하고 기존 입력 지문을 비교한다. 같은 요청은 기존 작업을 반환하고 다른 입력은 거절한다.
 
-워커는 [PostgreSQL의 `FOR UPDATE SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE)로 실행 가능한 작업 하나를 선점한다. 같은 트랜잭션에서 `rendering` 전환, 시도 번호 증가와 임대 설정을 마치고 커밋한 다음 에이전트를 호출한다. 잠긴 행을 건너뛰는 조회는 작업 선점에만 사용한다.
+워커는 [PostgreSQL의 `FOR UPDATE SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE)로 같은 프로젝트에서 실행 가능한 작업 최대 10건을 선점한다. 같은 트랜잭션에서 `rendering` 전환, 시도 번호 증가와 임대 설정을 마치고 커밋한 다음 에이전트를 호출한다. 잠긴 행을 건너뛰는 조회는 작업 선점에만 사용한다.
 
-워커는 처리 중 임대를 갱신한다. 게시 시 상태·시도 번호·임대 유효성을 다시 확인해 HTML 저장과 `ready` 전환을 함께 커밋한다. 조건이 맞지 않으면 결과를 버린다. 초기에는 별도 메시지 브로커를 두지 않는다. 큐 조회가 접수 지연에 미치는 영향과 작업 대기 시간을 측정해 분리 여부를 판단한다.
+임대는 1시간이다. 세션의 MCP가 상태·시도 번호·임대 유효성을 확인하고 HTML 파일 저장 후 `ready` 전환을 커밋한다. 조건이 맞지 않으면 결과를 버린다. 초기에는 별도 메시지 브로커를 두지 않는다. 큐 조회가 접수 지연에 미치는 영향과 작업 대기 시간을 측정해 분리 여부를 판단한다.
 
 ### 생성 HTML 처리
 
-워커가 parse5로 HTML 조각을 파싱한 뒤 요소와 속성을 허용 목록과 대조한다. 정책 위반이 하나라도 있으면 게시를 거절하고 원문을 유지한다. 웹은 [렌더링 설계](rendering.md)에 따라 검증된 결과를 스크립트 권한이 없는 [sandbox iframe](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox)에 표시하고 원문은 텍스트로 출력한다.
+세션의 MCP가 parse5로 HTML 조각을 파싱한 뒤 요소와 속성을 허용 목록과 대조한다. 정책 위반이 하나라도 있으면 게시를 거절하고 원문을 유지한다. 웹은 [렌더링 설계](rendering.md)에 따라 검증된 결과를 스크립트 권한이 없는 [sandbox iframe](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox)에 표시하고 원문은 텍스트로 출력한다.
 
 ## 구현 순서와 채택 기준
 

@@ -11,6 +11,10 @@ docker run --rm --network none --user node "$prefix-app:$tag" sh -ec '
 docker run --rm --init --user 1201:1202 --network none -e HOME=/tmp -e CODEX_HOME=/var/lib/codex --tmpfs /var/lib/codex:uid=1201,gid=1202,mode=0700 "$prefix-codex:$tag" sh -ec '
   test "$(id -u)" != 0
   test -z "${DATABASE_URL:-}"
+  test -r agents/AGENTS.md
+  test -r agents/skills/render/SKILL.md
+  test -r agents/mcp/documents.ts
+  test -r agents/subagents/reviewer.toml
   codex --version
   node --import tsx src/main.ts &
   pid=$!

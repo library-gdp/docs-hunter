@@ -22,3 +22,4 @@
 **/.env*
 !deploy/start.mjs
 !deploy/gateway.mjs
+!apps/codex/agents/**

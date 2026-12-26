@@ -9,8 +9,8 @@ import { type AddressInfo } from "node:net";
 import { once } from "node:events";
 import { zstdDecompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loopback } from "./loopback";
-import { createCodexProvider, serverCodex } from "../src/codex";
+import { loopback, fixture } from "./loopback";
+import { createCodexProvider, serverCodex, startThread } from "../src/codex";
 import { createRenderer } from "@hunter/renderer";
 
 let codexHome: string;
@@ -101,12 +101,29 @@ it.runIf(process.platform === "linux")(
       }
       for (const value of [attempt.id, attempt.jobId, "hunter-fake-key"])
         expect(JSON.stringify(input).includes(value), value).toBe(false);
+
+      vi.stubEnv("DOCUMENT_ROOT", codexHome);
+      vi.stubEnv("DATABASE_URL", "postgres://private-test-url");
+      const { runtime, client } = fixture((server.address() as AddressInfo).port, codexHome);
+      const id = crypto.randomUUID();
+      try {
+        const thread = startThread(runtime, client, id, {
+          timeoutMs: 3600000, maxAttempts: 3, documents: [{ id, rawRef: "private-ref" }],
+        });
+        await thread.run('{"indices":[0]}', { signal: AbortSignal.timeout(30000) });
+        const request = JSON.stringify(payloads.at(-1));
+        expect(request).toContain("Render every assigned document");
+        expect(request).toContain("mcp__documents");
+        expect(request).not.toMatch(/private-test-url|private-ref/);
+      } finally {
+        await provider.cleanup(id);
+      }
     } finally {
       server.close();
       server.closeAllConnections();
     }
   },
-  40000,
+  70000,
 );
 
 // Inspect only the test worker's direct children. The SDK sets --cd to
@@ -278,7 +295,7 @@ const version = {
   renderPrompt: "table",
 } as const;
 
-it("isolates Codex, never accepts a partial response and starts a new thread on retry", async () => {
+it.runIf(process.platform === "linux")("isolates Codex, never accepts a partial response and starts a new thread on retry", async () => {
   const run = vi
     .fn()
     .mockResolvedValueOnce({ usage: null, finalResponse: "<p>partial</p>" })

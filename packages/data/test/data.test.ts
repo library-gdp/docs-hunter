@@ -1,3 +1,4 @@
+import { reference, writeDocument } from '../src/files.js'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
@@ -22,6 +23,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('PostgreSQL document service', (
   beforeAll(async () => {
     await db.query('CREATE SCHEMA ' + schema)
     await db.query(await readFile(new URL('../migrations/1798156800000_documents.sql', import.meta.url), 'utf8'))
+    await db.query("ALTER TABLE versions DROP COLUMN content, DROP COLUMN html")
     projectId = await provisionProject(db, grant)
   })
   afterAll(async () => {
@@ -58,7 +60,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('PostgreSQL document service', (
     expect((await history()).map(row => row.seq)).toEqual([2,1])
     expect(await service.version(actor, ids(a))).toMatchObject({ content: input.content, html: null })
     expect((await db.query('SELECT render_prompt FROM versions WHERE id=$1', [a.versionId])).rows[0].render_prompt).toBe('표')
-    await db.query("UPDATE versions SET html='<p>ok</p>' WHERE id=$1", [a.versionId])
+    await writeDocument(reference({ project_id: projectId, kind: a.kind,
+      version_id: a.versionId, directory_path: a.directoryPath }, 0), '<p>ok</p>')
     await db.query("UPDATE jobs SET status='ready' WHERE id=$1", [a.jobId])
     const moved = ['개발 가이드','MCP']
     await service.upload_document(actor, { ...input, requestId: 'c', directoryPath: moved })

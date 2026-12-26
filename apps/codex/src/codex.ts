@@ -1,3 +1,5 @@
+import { harness } from "../agents/harness";
+import type { Batch } from "@hunter/renderer";
 import { Codex, type CodexOptions } from "@openai/codex-sdk";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
@@ -122,43 +124,7 @@ export function createCodexProvider(
     cleanup: cleanupCodex,
     async open(id, deadline) {
       if (deadline.signal.aborted) return { code: "CANCELLED" };
-      const home = homeFor(id);
-      mkdirSync(home, { mode: 0o700 });
-      const client = createClient({
-        codexPathOverride: fileURLToPath(
-          new URL("./codex-exec.sh", import.meta.url),
-        ),
-        env: {
-          HOME: home,
-          CODEX_HOME: runtime.codexHome,
-          HUNTER_CODEX: runtime.binary,
-          PATH: "/usr/bin:/bin",
-        },
-        config: {
-          forced_login_method: "chatgpt",
-          project_doc_max_bytes: 0,
-          developer_instructions: instructions,
-          features: {
-            skip_host_skill_discovery: true,
-            skill_mcp_dependency_install: false,
-            shell_tool: false,
-            unified_exec: false,
-            view_image: false,
-            image_generation: false,
-            multi_agent: false,
-            plugins: false,
-            shell_snapshot: false,
-          },
-        },
-      });
-      const thread = client.startThread({
-        workingDirectory: home,
-        skipGitRepoCheck: true,
-        approvalPolicy: "never",
-        sandboxMode: "read-only",
-        networkAccessEnabled: false,
-        webSearchMode: "disabled",
-      });
+      const thread = startThread(runtime, createClient, id);
       const stop = new AbortController();
       return {
         async runTurn(_instructions, renderPrompt, rawDocument, { signal }) {
@@ -200,4 +166,50 @@ export function createCodexProvider(
       };
     },
   };
+}
+
+
+export function startThread(
+  runtime: { binary: string; codexHome: string },
+  createClient: (options: CodexOptions) => Client,
+  id: string,
+  batch?: Batch,
+) {
+  const home = homeFor(id);
+  mkdirSync(home, { mode: 0o700 });
+  const client = createClient({
+    codexPathOverride: fileURLToPath(
+      new URL("./codex-exec.sh", import.meta.url),
+    ),
+    env: {
+      HOME: home,
+      CODEX_HOME: runtime.codexHome,
+      HUNTER_CODEX: runtime.binary,
+      PATH: "/usr/bin:/bin",
+    },
+    config: {
+      forced_login_method: "chatgpt",
+      project_doc_max_bytes: 0,
+      ...(batch ? harness(home, batch) : { developer_instructions: instructions }),
+      features: {
+        skip_host_skill_discovery: true,
+        skill_mcp_dependency_install: false,
+        shell_tool: false,
+        unified_exec: false,
+        view_image: false,
+        image_generation: false,
+        multi_agent: false,
+        plugins: false,
+        shell_snapshot: false,
+      },
+    },
+  });
+  return client.startThread({
+    workingDirectory: home,
+    skipGitRepoCheck: true,
+    approvalPolicy: "never",
+    sandboxMode: "read-only",
+    networkAccessEnabled: false,
+    webSearchMode: "disabled",
+  });
 }

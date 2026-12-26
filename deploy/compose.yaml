@@ -18,6 +18,7 @@ services:
     tmpfs: [/tmp]
     user: node
     volumes: &config
+      - documents:/var/lib/documents
       - type: bind
         source: ${CONFIG_FILE:-./docs-hunter.yaml}
         target: /srv/docs-hunter.yaml
@@ -25,6 +26,7 @@ services:
         bind:
           create_host_path: false
     environment: &env
+      DOCUMENT_ROOT: /var/lib/documents
       DATABASE_URL: ${DATABASE_URL:?required}
       CONFIG_PATH: /srv/docs-hunter.yaml
       HOME: /tmp
@@ -50,13 +52,16 @@ services:
     init: true
     restart: unless-stopped
     user: "${CODEX_UID:?required}:${CODEX_GID:?required}"
-    networks: [codex-api, codex-egress]
+    networks: [default, codex-api]
+    group_add: ["1000"]
     cpus: 2
-    mem_limit: 1g
-    pids_limit: 256
+    mem_limit: 4g
+    pids_limit: 1024
     tmpfs: ["/tmp:size=256m,mode=1777"]
     environment:
       HOME: /tmp
+      DATABASE_URL: ${DATABASE_URL:?required}
+      DOCUMENT_ROOT: /var/lib/documents
       CODEX_HOME: /var/lib/codex
       CODEX_BIND: 0.0.0.0
     volumes:
@@ -65,6 +70,7 @@ services:
         target: /var/lib/codex
         bind:
           create_host_path: false
+      - documents:/var/lib/documents
     healthcheck:
       <<: *health
       timeout: 7s
@@ -78,4 +84,6 @@ networks:
     external: true
   codex-api:
     internal: true
-  codex-egress: {}
+
+volumes:
+  documents: {}
