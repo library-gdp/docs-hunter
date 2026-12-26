@@ -23,7 +23,7 @@ docs-hunter의 표준 설정 파일은 `docs-hunter.yaml`이다. 모든 애플�
 ```yaml
 renderer:
   provider: codex
-  timeout_seconds: 120
+  timeout_seconds: 3600
   max_attempts: 3
 ```
 

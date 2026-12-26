@@ -44,6 +44,20 @@ async function fixture(overrides: Partial<Session> = {}, adapter: Partial<AgentP
   return { client, post, provider, session, server: instance.server };
 }
 
+it.each([
+  [1_800_000, 1_800_000],
+  [3_600_000, 3_600_000],
+  [7_200_000, 3_600_000],
+])("limits %i ms of remaining render time to %i ms", async (remainingTimeoutMs, expected) => {
+  const { post, provider } = await fixture();
+  const start = performance.now();
+  const response = await post({ ...input, remainingTimeoutMs });
+  await response.text();
+  const deadline = vi.mocked(provider.open).mock.calls[0][1];
+  expect(deadline.at).toBeGreaterThanOrEqual(start + expected);
+  expect(deadline.at).toBeLessThanOrEqual(performance.now() + expected);
+});
+
 it("streams the result before cleanup and preserves its independent error", async () => {
   const gate = Promise.withResolvers<void>();
   const { client, post, session } = await fixture({

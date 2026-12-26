@@ -57,7 +57,7 @@ export function gateway(provider: AgentProvider, ready: () => Promise<boolean>) 
 
     const stop = new AbortController();
     res.once("close", () => stop.abort());
-    const renderer = createRenderer(provider, Math.min(120_000, remainingTimeoutMs), undefined, result => {
+    const renderer = createRenderer(provider, Math.min(3_600_000, remainingTimeoutMs), undefined, result => {
       if (!res.destroyed) {
         res.setHeader("Content-Type", "application/x-ndjson");
         res.write(JSON.stringify(result) + "\n");

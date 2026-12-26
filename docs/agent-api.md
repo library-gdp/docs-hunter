@@ -13,11 +13,11 @@
 
 ### 1. 렌더러 만들기
 
-애플리케이션 시작 코드가 [워커 설정](rendering.md#의존성-역전)을 읽어 두 인자를 준비한다. 아래는 Codex를 사용하고 한 번의 시도에 120초를 허용하는 예시다.
+애플리케이션 시작 코드가 [워커 설정](rendering.md#의존성-역전)을 읽어 두 인자를 준비한다. 아래는 Codex를 사용하고 한 번의 시도에 1시간을 허용하는 예시다.
 
 ```text
 provider = registry.resolve("codex")
-renderer = createRenderer(provider, seconds(120))
+renderer = createRenderer(provider, seconds(3600))
 ```
 
 | 인자 | 타입 | 설명 |
@@ -88,7 +88,7 @@ result = await renderer.render(attempt, version)
 </table>
 ```
 
-**실패 예시** — 세션을 연 뒤 최종 응답을 기다리다가 120초 제한에 도달하면 `code`는 `RENDER_TIMEOUT`, `stage`는 `runTurn`이다. 세션을 만드는 동안 제한에 도달했다면 같은 오류 코드에 `stage`가 `open`으로 기록된다.
+**실패 예시** — 세션을 연 뒤 최종 응답을 기다리다가 1시간 제한에 도달하면 `code`는 `RENDER_TIMEOUT`, `stage`는 `runTurn`이다. 세션을 만드는 동안 제한에 도달했다면 같은 오류 코드에 `stage`가 `open`으로 기록된다.
 
 ## 공급자 어댑터 인터페이스
 
@@ -112,7 +112,7 @@ Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`�
 | `AgentProvider.open(attemptId, deadline)` | 새 `Session` | 시도 ID로 이전 대화가 없는 세션을 한 번 연다. 생성 도중에도 해당 ID로 자원을 회수할 수 있어야 한다. |
 | `Session.runTurn(instructions, renderPrompt, rawDocument, deadline)` | `FinalHtml` | 세션 생성 후 취소나 만료가 없을 때 최대 한 번 호출한다. 어댑터에서 재전송하거나 추가 turn을 시작하지 않는다. |
 
-`deadline`은 모듈이 `render`를 시작할 때 단조 시계로 계산한 마감 시각이다. 두 메서드가 같은 값을 사용한다. 예를 들어 제한 시간이 120초이고 세션 생성에 15초가 걸렸다면 최종 응답까지 105초가 남는다.
+`deadline`은 모듈이 `render`를 시작할 때 단조 시계로 계산한 마감 시각이다. 두 메서드가 같은 값을 사용한다. 예를 들어 제한 시간이 1시간이고 세션 생성에 15초가 걸렸다면 최종 응답까지 59분 45초가 남는다.
 
 - `open`의 오류(`OpenError`)는 `RENDER_TIMEOUT`, `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `CANCELLED` 중 하나다.
 - `runTurn`의 오류(`TurnError`)는 위 네 코드에 `INVALID_OUTPUT`을 추가한다. 성공 종료가 확인된 최종 응답만 사용하며, 연결이 끊기면 중간 출력을 폐기한다.
