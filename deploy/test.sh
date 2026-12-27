@@ -56,6 +56,13 @@ case "$1" in
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
+    case "$*" in
+      *"volume-check.mjs preflight") [[ ${FAIL:-} != busy ]] || exit 1 ;;
+      *"volume-check.mjs before") [[ ${FAIL:-} != before ]] || exit 1; printf '%064d\n' 1 ;;
+      *"volume-check.mjs after")
+        if [[ ${FAIL:-} == corrupt ]]; then printf '%064d\n' 2; else printf '%064d\n' 1; fi ;;
+      *"exec -T app node -e"*) cat >/dev/null; [[ ${FAIL:-} != dbtarget ]] || exit 1 ;;
+    esac
     [[ -z ${SMOKE_TOKEN:-} ]] || exit 1
     if [[ -f ${5%/*}/production.env ]]; then
       [[ $CONFIG_FILE == "${5%/*}/docs-hunter.yaml" ]] || exit 1
@@ -182,7 +189,7 @@ grep -q 'Manual cutover required' error
 cp deploy/compose.yaml "$previous/compose.yaml"
 sed -i '/DOCUMENT_ROOT/d' "$previous/compose.yaml"
 reject 2>error
-grep -q 'Manual volume cutover' error
+grep -q MIGRATE_DOCUMENT_VOLUME error
 [[ ! -s host/log ]]
 cp deploy/compose.yaml "$previous/compose.yaml"
 FAIL=migrate reject
@@ -281,6 +288,69 @@ grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
 grep -Fxq '  web: https://web.test' "$previous/docs-hunter.yaml"
 grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
 [[ $(stat -c %a "$previous/docs-hunter.yaml") == 644 ]]
+# The DB-only release cannot be replaced by a normal build. Exercise the
+# explicit transition under the real SSH framing and deployment lock.
+(
+  export MIGRATE_DOCUMENT_VOLUME=true
+  legacy=$previous
+  migration_rejected() {
+    : > host/log
+    if bash deploy/production.sh >output 2>&1; then exit 1; fi
+    [[ $(readlink host/current) == "$previous" ]]
+  }
+  BOOTSTRAP=true migration_rejected
+  [[ ! -s host/log ]]
+  MIGRATE_DOCUMENT_VOLUME=typo migration_rejected
+  [[ ! -s host/log ]]
+  migration_rejected
+  grep -q 'Already using' output
+  sed -i '/DOCUMENT_ROOT/d' "$previous/compose.yaml"
+  MIGRATE_DOCUMENT_VOLUME=false migration_rejected
+  grep -q 'Use MIGRATE_DOCUMENT_VOLUME' output
+  for failure in mixed dbtarget busy; do
+    FAIL=$failure migration_rejected
+    if grep -Eq ' stop$|pnpm migrate' host/log; then exit 1; fi
+  done
+  FAIL=before migration_rejected
+  grep -q ' stop$' host/log
+  grep -Fq "Restoring $previous" output
+  if grep -q 'pnpm migrate' host/log; then exit 1; fi
+  for failure in migrate corrupt health smoke; do
+    FAIL=$failure migration_rejected
+    grep -q 'Keep traffic blocked' output
+    if grep -q 'Restoring' output; then exit 1; fi
+    if [[ $failure == corrupt ]]; then
+      grep -q 'content mismatch' output
+      if grep -q ' up -d' host/log; then exit 1; fi
+    fi
+    if [[ $failure == smoke || $failure == health ]]; then [[ $(tail -1 host/log) == *' stop' ]]; fi
+  done
+  : > host/log
+  bash deploy/production.sh >output 2>&1
+  next=$(readlink host/current)
+  [[ $next != "$previous" && ! -e host/backups ]]
+  diff -u - <(awk '/volume-check.mjs| stop$|pnpm migrate|^smoke$/ {print $NF}' host/log) <<EOF
+preflight
+stop
+before
+migrate
+after
+smoke
+EOF
+  # A successful transition must not be repeated, even without a smoke token.
+  previous=$next
+  export SMOKE_TEST=false
+  unset SMOKE_TOKEN SMOKE_PROJECT
+  migration_rejected
+  grep -q 'Already using' output
+  ln -sfn "$legacy" host/current
+  : > host/log
+  bash deploy/production.sh >output 2>&1
+  grep -q 'Verified all document versions' output
+  grep -q 'SMOKE_TEST=false' output
+  if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
+)
+previous=$(readlink host/current)
 mkdir -p fresh/tmp
 if RELEASE_ROOT=$temp/fresh bash deploy/production.sh; then exit 1; fi
 (

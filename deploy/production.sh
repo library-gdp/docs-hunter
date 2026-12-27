@@ -19,6 +19,13 @@ trap 'rm -rf "$config"' EXIT
 : "${POSTGRES_HOST:?}" "${POSTGRES_PORT:?}" "${POSTGRES_DB:?}" "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}"
 database_url=$(node deploy/database-url.mjs)
 unset POSTGRES_USER POSTGRES_PASSWORD
+case ${MIGRATE_DOCUMENT_VOLUME:-false} in
+  false) recovery=compatible ;;
+  true)
+    [[ ${BOOTSTRAP:-false} == false ]] || { echo 'Cannot migrate during BOOTSTRAP' >&2; exit 1; }
+    recovery=volume ;;
+  *) echo 'Invalid MIGRATE_DOCUMENT_VOLUME' >&2; exit 1 ;;
+esac
 export SMOKE_TEST=${SMOKE_TEST:-false}
 if [[ ${BOOTSTRAP:-false} == true ]]; then SMOKE_TEST=false; fi
 [[ $SMOKE_TEST == true || $SMOKE_TEST == false ]] || { echo "Invalid SMOKE_TEST" >&2; exit 1; }
@@ -38,7 +45,6 @@ JS
     )
     ;;
   false)
-    recovery=compatible
     if [[ $SMOKE_TEST == true ]]; then
       payload=$SMOKE_TOKEN
       settings+=(smoke.env)
@@ -50,7 +56,7 @@ unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
 {
   printf '%s\n' "$recovery" "$SMOKE_TEST" "$database_url" "$payload"
   printf '%s\n' "$registry/$CONTAINER_REPOSITORY" "$main"
-  tar -cf - deploy/{compose.yaml,deploy.sh,pull-latest.sh,smoke.mjs} -C "$config" "${settings[@]}"
+  tar -cf - deploy/{compose.yaml,deploy.sh,volume.sh,pull-latest.sh,smoke.mjs} -C "$config" "${settings[@]}"
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \

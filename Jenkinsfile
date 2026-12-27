@@ -2,6 +2,7 @@ pipeline {
   agent { label 'docker-host' }
   parameters {
     booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 계정·프로젝트 생성 (current가 없어야 함, 운영 스모크 생략)')
+    booleanParam(name: 'MIGRATE_DOCUMENT_VOLUME', defaultValue: false, description: 'DB 본문을 문서 볼륨으로 최초 1회 이관 (쓰기 차단 필수, 서비스 중단, 기존 본문 열 삭제)')
     booleanParam(name: 'SMOKE_TEST', defaultValue: false, description: '일반 배포 후 실제 문서 렌더링 검사 (최초 설치 시 무시)')
   }
   options {
@@ -31,6 +32,10 @@ pipeline {
           file(credentialsId: 'docs-hunter-prod-known-hosts', variable: 'PROD_KNOWN_HOSTS')
         ]) {
           script {
+            env.MIGRATE_DOCUMENT_VOLUME = params.MIGRATE_DOCUMENT_VOLUME ? 'true' : 'false'
+            if (params.BOOTSTRAP && params.MIGRATE_DOCUMENT_VOLUME) {
+              error('BOOTSTRAP and MIGRATE_DOCUMENT_VOLUME are mutually exclusive')
+            }
             if (params.BOOTSTRAP) {
               withCredentials([usernamePassword(credentialsId: 'docs-hunter-prod-bootstrap', usernameVariable: 'AUTH_USERNAME', passwordVariable: 'AUTH_PASSWORD')]) {
                 sh 'BOOTSTRAP=true bash deploy/production.sh'
