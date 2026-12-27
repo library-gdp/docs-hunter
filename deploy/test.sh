@@ -27,13 +27,31 @@ case "$1" in
         echo sha256:active ;;
       *) exit 1 ;;
     esac ;;
+  pull)
+    case "$2" in
+      *-app:latest) printf 'Digest: sha256:%064d\n' 1 ;;
+      *-codex:latest)
+        if [[ ${FAIL:-} == pull ]]; then exit 1; fi
+        if [[ ${FAIL:-} != digest ]]; then printf 'Digest: sha256:%064d\n' 2; fi ;;
+      *) exit 1 ;;
+    esac ;;
   image)
     case "$2" in
+      inspect)
+        [[ $4 == *org.opencontainers.image.version* && $5 == *@sha256:* ]] || exit 1
+        case "${FAIL:-}" in
+          stale) echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-321-2" ;;
+          missing) echo '<no value>' ;;
+          mixed) if [[ $5 == *-codex@* ]]; then echo "${IMAGE_TAG%-*}-3"; else echo "$IMAGE_TAG"; fi ;;
+          *) echo "$IMAGE_TAG" ;;
+        esac ;;
       ls) cat "$RELEASE_ROOT/images" ;;
       rm) [[ ${FAIL:-} != rm || $3 != docs-hunter-ci-app:* ]] ;;
       *) exit 1 ;;
     esac ;;
   push)
+    if [[ ${FAIL:-} == codex && $2 == *-codex:"$IMAGE_TAG" ]]; then exit 1; fi
+    if [[ ${FAIL:-} == latest && $2 == *:latest ]]; then exit 1; fi
     printf 'tag: digest: sha256:%064d size: 42\n' 0
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
@@ -81,12 +99,16 @@ echo smoke >> "$RELEASE_ROOT/log"
 TIMEOUT
 chmod +x docker timeout
 export REGISTRY_USER=test REGISTRY_PASSWORD=test CONTAINER_REGISTRY=example.org:5000 CONTAINER_REPOSITORY=org/docs
-export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-1
+export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-321-2
+if IMAGE_TAG=latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
 [[ ! -e host/log ]]
 if FAIL=push sh deploy/publish.sh; then exit 1; fi
+if FAIL=codex sh deploy/publish.sh; then exit 1; fi
+if grep -q ':latest' host/log; then exit 1; fi
+if FAIL=latest sh deploy/publish.sh; then exit 1; fi
 [[ ! -e deploy/images.env ]]
 : > host/log
 sh deploy/publish.sh
@@ -95,7 +117,7 @@ grep -Fxq "APP_IMAGE=example.org:5000/org/docs-app@sha256:$(printf '%064d' 0)" d
 grep -Fxq "push example.org:5000/org/docs-app:$IMAGE_TAG" host/log
 [[ $(grep -c '@sha256:' deploy/images.env) == 2 ]]
 grep -Fxq "CODEX_IMAGE=example.org:5000/org/docs-codex@sha256:$(printf '%064d' 0)" deploy/images.env
-# Folder Properties supply the repository prefix for both images.
+# Actions variables supply the repository prefix for both images.
 : > host/log
 CONTAINER_REGISTRY=docker.io CONTAINER_REPOSITORY=org/docs-hunter sh deploy/publish.sh
 grep -Fxq "login docker.io -u test --password-stdin" host/log
@@ -103,10 +125,12 @@ for image in app codex; do
   repo="docker.io/org/docs-hunter-$image"
   grep -Fxq "tag ci-$image:$IMAGE_TAG $repo:$IMAGE_TAG" host/log
   grep -Fxq "push $repo:$IMAGE_TAG" host/log
+  grep -Fxq "tag $repo:$IMAGE_TAG $repo:latest" host/log
+  grep -Fxq "push $repo:latest" host/log
   grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
 done
 # Clean up past and partial builds without touching production or manual tags.
-old=${IMAGE_TAG%-*}-0
+old=${IMAGE_TAG%%-*}-0
 cat > host/images <<EOF
 docs-hunter-ci-app $old sha256:old
 org/docs-hunter-app $old sha256:old
@@ -179,8 +203,8 @@ FAIL=smoke reject
 # Exercise the actual remote command with a local SSH stand-in.
 cat > git <<'GIT'
 #!/usr/bin/env bash
-if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%-*}}"
-else echo "${IMAGE_TAG%-*}"; fi
+if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%%-*}}"
+else echo "${IMAGE_TAG%%-*}"; fi
 GIT
 cat > ssh <<'SSH'
 #!/usr/bin/env bash
@@ -194,7 +218,11 @@ TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
 SSH
 chmod +x git ssh
 mkdir host/tmp
-export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
+# The deployment host pulls latest without a local CI artifact.
+mv deploy/images.env manual.env
+unset CONTAINER_REGISTRY
+export CONTAINER_REPOSITORY=org/docs-hunter
+export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts
 : > host/log
 export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
 export BOOTSTRAP=false SMOKE_TEST=true CODEX_HOME=/srv/login CODEX_UID=1201 CODEX_GID=1202
@@ -221,8 +249,16 @@ done
 if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
-if BUILD_NUMBER=2 bash deploy/production.sh; then exit 1; fi
+if CONTAINER_REPOSITORY=org/docs:tag bash deploy/production.sh; then exit 1; fi
+if CONTAINER_REGISTRY=https://example.org bash deploy/production.sh; then exit 1; fi
 [[ ! -s host/log ]]
+for failure in pull digest missing stale mixed; do
+  : > host/log
+  if FAIL=$failure bash deploy/production.sh >output 2>&1; then exit 1; fi
+  [[ $(readlink host/current) == "$previous" ]]
+  if grep -q '^compose ' host/log; then exit 1; fi
+done
+grep -q 'Mismatched latest images' output
 if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
 grep -q 'Restoring ' output
 if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
@@ -234,6 +270,13 @@ if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
 [[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
 if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
+grep -Fxq "pull docker.io/org/docs-hunter-app:latest" host/log
+grep -Fxq "pull docker.io/org/docs-hunter-codex:latest" host/log
+diff -u - "$previous/images.env" <<EOF
+# $IMAGE_TAG
+APP_IMAGE=docker.io/org/docs-hunter-app@sha256:$(printf '%064d' 1)
+CODEX_IMAGE=docker.io/org/docs-hunter-codex@sha256:$(printf '%064d' 2)
+EOF
 grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
 grep -Fxq '  web: https://web.test' "$previous/docs-hunter.yaml"
 grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
@@ -288,6 +331,7 @@ grep -Fxq CODEX_UID=1201 "$previous/production.env"
 AUTH_ISSUER=https://old.test MCP_URL=https://old.test/mcp SMOKE_MCP_URL=https://old.test/mcp bash deploy/production.sh
 previous=$(readlink host/current)
 unset SMOKE_TOKEN
+mv manual.env deploy/images.env
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.
 sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"
 : > host/log

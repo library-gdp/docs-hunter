@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    # Keep concurrent runs from interleaving the two latest updates.
+    concurrency: docs-hunter-publish
+    runs-on: ubuntu-24.04
+    environment: docker-hub
+    env:
+      IMAGE_PREFIX: docs-hunter-ci
+      IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+      - name: Prepare
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+          pnpm --filter @hunter/acceptance exec playwright install --with-deps chromium
+      - name: Verify
+        run: |
+          bash deploy/test.sh
+          bash deploy/check.sh
+      - name: Images
+        run: |
+          sh deploy/compose-build.sh
+          sh deploy/check-images.sh
+      - name: Mock acceptance
+        run: SKIP_BUILD=1 bash deploy/compose-test.sh
+      - name: Publish
+        env:
+          CONTAINER_REGISTRY: ${{ vars.CONTAINER_REGISTRY || 'docker.io' }}
+          CONTAINER_REPOSITORY: ${{ vars.CONTAINER_REPOSITORY }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: sh deploy/publish.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.run_attempt }}
+          path: |
+            deploy/images.env
+            deploy/compose.yaml
+          if-no-files-found: error
