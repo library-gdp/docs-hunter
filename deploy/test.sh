@@ -34,6 +34,8 @@ case "$1" in
       *) exit 1 ;;
     esac ;;
   push)
+    if [[ ${FAIL:-} == codex && $2 == *-codex:"$IMAGE_TAG" ]]; then exit 1; fi
+    if [[ ${FAIL:-} == latest && $2 == *:latest ]]; then exit 1; fi
     printf 'tag: digest: sha256:%064d size: 42\n' 0
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
@@ -89,6 +91,9 @@ if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
 [[ ! -e host/log ]]
 if FAIL=push sh deploy/publish.sh; then exit 1; fi
+if FAIL=codex sh deploy/publish.sh; then exit 1; fi
+if grep -q ':latest' host/log; then exit 1; fi
+if FAIL=latest sh deploy/publish.sh; then exit 1; fi
 [[ ! -e deploy/images.env ]]
 : > host/log
 sh deploy/publish.sh
@@ -105,6 +110,8 @@ for image in app codex; do
   repo="docker.io/org/docs-hunter-$image"
   grep -Fxq "tag ci-$image:$IMAGE_TAG $repo:$IMAGE_TAG" host/log
   grep -Fxq "push $repo:$IMAGE_TAG" host/log
+  grep -Fxq "tag $repo:$IMAGE_TAG $repo:latest" host/log
+  grep -Fxq "push $repo:latest" host/log
   grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
 done
 # Clean up past and partial builds without touching production or manual tags.

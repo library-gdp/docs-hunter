@@ -6,7 +6,7 @@ Linux에서 Python 3과 unzip을 준비한다. 루트에서 `pnpm install --froz
 
 ## GitHub Actions 준비
 
-1. Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` 저장소를 준비한다. 태그 덮어쓰기를 막고 복구에 필요한 다이제스트를 보존한다. 기본 러너는 Linux amd64 이미지를 빌드하므로 운영 호스트 아키텍처를 확인한다.
+1. Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` 저장소를 준비한다. 두 저장소 모두 `latest`는 덮어쓰기를 허용하고 실행별 태그는 변경되지 않도록 보호한다. 복구에 필요한 다이제스트를 보존한다. 기본 러너는 Linux amd64 이미지를 빌드하므로 운영 호스트 아키텍처를 확인한다.
 2. GitHub 저장소 **Settings → Environments**에서 `docker-hub` 환경을 만든다. **Deployment branches and tags**에서 브랜치 `main`만 허용한다. 아래 값을 이 환경의 Variables와 Secrets에 등록한다.
 
 | 구분 | 이름 | 설정값 |

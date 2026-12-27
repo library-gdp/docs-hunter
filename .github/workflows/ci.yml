@@ -9,6 +9,8 @@ permissions:
 jobs:
   ci:
     if: github.ref == 'refs/heads/main'
+    # Keep concurrent runs from interleaving the two latest updates.
+    concurrency: docs-hunter-publish
     runs-on: ubuntu-24.04
     environment: docker-hub
     env:

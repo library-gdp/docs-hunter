@@ -30,7 +30,9 @@
 
 앞 단계가 모두 통과하면 `docker-hub` 환경의 게시용 Secrets를 Publish 단계에만 전달한다. [deploy/publish.sh](../deploy/publish.sh)가 임시 Docker 설정 디렉터리로 로그인하고 두 이미지를 `<namespace>/docs-hunter-app`, `<namespace>/docs-hunter-codex`에 같은 태그로 게시한다. 종료 시 로그인 정보를 삭제한다.
 
-두 이미지의 SHA-256 다이제스트를 모두 확인하면 다음 파일을 `release-<run_attempt>` 산출물로 업로드한다. 성공한 실행의 Summary에 Jenkins용 `CI_RUN_ID`를 표시한다.
+두 이미지의 실행별 태그를 게시하고 SHA-256 다이제스트를 모두 확인한 뒤 같은 이미지로 각 저장소의 `latest`를 갱신한다. CI 실행이 서로의 태그를 덮어쓰지 않도록 한 번에 한 실행만 진행한다. 두 저장소 갱신은 별도 요청이므로 중간에 실패하면 한쪽만 바뀔 수 있다. Jenkins는 항상 실행별 다이제스트로 배포한다.
+
+두 `latest` 갱신까지 성공하면 다음 파일을 `release-<run_attempt>` 산출물로 업로드한다. 성공한 실행의 Summary에 Jenkins용 `CI_RUN_ID`를 표시한다.
 
 - `images.env`의 첫 줄은 `# <IMAGE_TAG>`이고, `APP_IMAGE`와 `CODEX_IMAGE`는 `저장소@sha256:다이제스트` 형식이다.
 - [compose.yaml](../deploy/compose.yaml)은 같은 커밋에서 이 두 변수를 참조하는 서비스 구성이다.

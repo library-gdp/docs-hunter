@@ -24,4 +24,10 @@ for image in app codex; do
   matches "$digest" '^sha256:[0-9a-f]{64}$' || { echo "missing digest for $repo" >&2; exit 1; }
   printf '%s_IMAGE=%s@%s\n' "$key" "$repo" "$digest" >> "$temp/images.env"
 done
+# Only advance latest after both versioned images have verified digests.
+for image in app codex; do
+  repo="$CONTAINER_REGISTRY/$CONTAINER_REPOSITORY-$image"
+  docker tag "$repo:$IMAGE_TAG" "$repo:latest"
+  docker push "$repo:latest"
+done
 mv "$temp/images.env" deploy/images.env
