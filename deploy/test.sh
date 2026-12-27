@@ -18,6 +18,15 @@ cat > docker <<'DOCKER'
 echo "$*" >> "$RELEASE_ROOT/log"
 case "$1" in
   login) read -r password; [[ $password == test ]] ;;
+  buildx)
+    [[ "$2 $3 $4" == 'imagetools inspect --raw' ]] || exit 1
+    case "${FAIL:-}" in
+      existing-app) if [[ $5 == *-app:* ]]; then exit 0; fi ;;
+      existing-codex) if [[ $5 == *-codex:* ]]; then exit 0; fi ;;
+      registry) echo 'unauthorized' >&2; exit 1 ;;
+    esac
+    echo "ERROR: $5: not found" >&2
+    exit 1 ;;
   tag) ;;
   container)
     case "$*" in
@@ -116,13 +125,33 @@ export IMAGE_PREFIX=ci IMAGE_TAG=1.2.3-rc.1 IMAGE_REVISION=123456789012345678901
   mkdir -p project/{apps/web,packages/data}
   cd project
   for file in package.json apps/web/package.json packages/data/package.json; do
-    echo '{"name":"fixture","private":true}' > "$file"
+    echo '{"name":"fixture","private":true,"version":"0.1.0"}' > "$file"
   done
-  node ../deploy/version.mjs 1.2.3 --set
+  ln -s ../deploy deploy
+  git init -q
+  git add package.json apps packages
+  git -c user.name=test -c user.email=test@example.org commit -qm initial
+  if IMAGE_TAG=0.1.0 bash deploy/prepare-version.sh; then exit 1; fi
+  echo unrelated > other
+  git add other
+  IMAGE_TAG=1.2.3 bash deploy/prepare-version.sh
+  [[ $(git diff --cached --name-only) == other ]]
+  [[ $(git diff-tree --no-commit-id -r --name-only HEAD | wc -l) == 3 ]]
   node -e 'for (const file of ["package.json","apps/web/package.json","packages/data/package.json"]) {
     const manifest = require("./" + file)
     if (manifest.version !== "1.2.3" || !manifest.private) process.exit(1)
   }'
+  if IMAGE_TAG=1.2.3 bash deploy/prepare-version.sh; then exit 1; fi
+  IMAGE_TAG=1.2.44-SNAPSHOT bash deploy/prepare-version.sh
+  snapshot=$(git rev-parse HEAD)
+  IMAGE_TAG=1.2.44-SNAPSHOT bash deploy/prepare-version.sh
+  [[ $(git rev-parse HEAD) == "$snapshot" ]]
+  if IMAGE_TAG=1.2.3 bash deploy/prepare-version.sh; then exit 1; fi
+  [[ $(node -p 'require("./package.json").version') == 1.2.44-SNAPSHOT ]]
+  for tag in 1.2.44-snapshot 1.2.44-SNAPSHOT.1 1.2.44-rc.1; do
+    IMAGE_TAG="$tag" bash deploy/prepare-version.sh
+    if IMAGE_TAG="$tag" bash deploy/prepare-version.sh; then exit 1; fi
+  done
 )
 for invalid in latest v1.2.3 01.2.3 1.2 1.2.3-01 1.2.3-rc..1 1.2.3+meta $'1.2.3\nother' "1.2.3-a$(printf '%0122d' 1)"; do
   if IMAGE_TAG="$invalid" sh deploy/publish.sh; then exit 1; fi
@@ -131,6 +160,26 @@ if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
 [[ ! -e host/log ]]
+sh deploy/publish.sh --check
+for failure in existing-app existing-codex registry; do
+  if FAIL=$failure sh deploy/publish.sh --check; then exit 1; fi
+  if FAIL=$failure sh deploy/publish.sh; then exit 1; fi
+done
+if grep -Eq '^(tag|push) ' host/log; then exit 1; fi
+[[ ! -e deploy/images.env ]]
+(
+  export IMAGE_TAG=1.2.44-SNAPSHOT FAIL=existing-app
+  : > host/log
+  sh deploy/publish.sh --check
+  sh deploy/publish.sh
+  sh deploy/publish.sh
+  for image in app codex; do
+    [[ $(grep -Fxc "push example.org:5000/org/docs-$image:$IMAGE_TAG" host/log) == 2 ]]
+  done
+  if grep -Eq ':latest|^buildx ' host/log; then exit 1; fi
+  [[ $(head -1 deploy/images.env) == "# $IMAGE_TAG" && $(grep -c '@sha256:' deploy/images.env) == 2 ]]
+  rm deploy/images.env
+)
 if FAIL=push sh deploy/publish.sh; then exit 1; fi
 if FAIL=codex sh deploy/publish.sh; then exit 1; fi
 if FAIL=no_digest sh deploy/publish.sh; then exit 1; fi

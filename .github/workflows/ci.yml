@@ -5,35 +5,47 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '앱과 이미지 버전 (예: 1.2.3 또는 1.2.3-rc.1)'
+        description: '앱과 이미지 버전 (예: 1.2.3, 재빌드용 1.2.44-SNAPSHOT은 latest 유지)'
         required: true
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   ci:
     if: github.ref == 'refs/heads/main'
-    # Keep concurrent runs from interleaving the two latest updates.
+    # Serialize version checks, main commits and image publication.
     concurrency: docs-hunter-publish
     runs-on: ubuntu-24.04
     environment: docker-hub
     env:
       IMAGE_PREFIX: docs-hunter-ci
       IMAGE_TAG: ${{ inputs.version }}
-      IMAGE_REVISION: ${{ github.sha }}
       IMAGE_BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
+      - name: Prepare version commit
+        run: |
+          bash deploy/prepare-version.sh
+          revision=$(git rev-parse HEAD)
+          echo "IMAGE_REVISION=$revision" >> "$GITHUB_ENV"
+      - name: Check registry for duplicate versions
+        env:
+          CONTAINER_REGISTRY: ${{ vars.CONTAINER_REGISTRY || 'docker.io' }}
+          CONTAINER_REPOSITORY: ${{ vars.CONTAINER_REPOSITORY }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: sh deploy/publish.sh --check
       - name: Prepare
         run: |
-          node deploy/version.mjs "$IMAGE_TAG" --set
           corepack enable pnpm
           pnpm install --frozen-lockfile
           pnpm --filter @hunter/acceptance exec playwright install --with-deps chromium
@@ -47,6 +59,12 @@ jobs:
           sh deploy/check-images.sh
       - name: Mock acceptance
         run: SKIP_BUILD=1 bash deploy/compose-test.sh
+      - name: Push tested version commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "$IMAGE_REVISION:refs/heads/main"
       - name: Publish
         env:
           CONTAINER_REGISTRY: ${{ vars.CONTAINER_REGISTRY || 'docker.io' }}

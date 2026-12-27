@@ -4,11 +4,13 @@
 
 ## GitHub Actions CI
 
-하나의 GitHub 호스팅 Ubuntu 24.04 러너에서 작업 공간과 Docker 데몬을 공유한다. 소스 읽기 권한만 부여하고 체크아웃 후 Git 인증 정보는 남기지 않는다. 이미지 이름은 `docs-hunter-ci-app`, `docs-hunter-ci-codex`다. 필수 입력 `version`을 `IMAGE_TAG`로 사용한다. 실행을 구별하기 위해 `IMAGE_REVISION`에 커밋 SHA를, `IMAGE_BUILD`에 `<run_id>-<run_attempt>`를 기록한다.
+하나의 GitHub 호스팅 Ubuntu 24.04 러너에서 작업 공간과 Docker 데몬을 공유한다. 버전 커밋을 위해 `contents: write`를 부여한다. 체크아웃 후 Git 인증 정보는 남기지 않고 푸시 단계에서만 Git 자격 증명 도우미에 토큰을 전달한다. 이미지 이름은 `docs-hunter-ci-app`, `docs-hunter-ci-codex`다. 필수 입력 `version`을 `IMAGE_TAG`로 사용한다. 실행을 구별하기 위해 `IMAGE_REVISION`에 커밋 SHA를, `IMAGE_BUILD`에 `<run_id>-<run_attempt>`를 기록한다.
 
 ### Prepare와 Verify
 
-[deploy/version.mjs](../deploy/version.mjs)가 의존성을 설치하기 전에 [버전 형식](../deploy/README.md#버전-입력과-재시도)을 검사한다. 러너에서 루트와 각 워크스페이스의 `package.json`에 같은 버전을 설정한다. Git에 버전 변경을 커밋하거나 태그를 만들지 않는다. 로컬 개발용 루트 버전은 `0.0.0-dev`다.
+동시 실행 잠금을 얻은 후 최신 `main`과 전체 이력을 체크아웃한다. [prepare-version.sh](../deploy/prepare-version.sh)가 [버전 형식](../deploy/README.md#버전-입력과-재시도)을 검사하고 루트 `package.json`의 첫 번째 부모를 따라 버전 이력을 확인한다. 일반 버전은 이미 사용한 값이면 중단한다. [version.mjs](../deploy/version.mjs)로 루트와 각 워크스페이스의 `package.json`을 갱신하고 변경된 파일만 러너에서 커밋한다. 이때의 HEAD를 `IMAGE_REVISION`으로 사용한다.
+
+의존성을 설치하기 전에 [publish.sh](../deploy/publish.sh)의 `--check` 모드에서 Docker Buildx로 앱과 Codex의 버전 태그를 조회한다. 두 태그가 모두 없다고 확인한 경우에만 진행한다. 조회 오류가 나면 중단한다. 대문자 `-SNAPSHOT`으로 끝나는 버전은 Git과 레지스트리의 중복 검사를 생략한다. 같은 스냅샷을 다시 빌드할 때 버전 변경이 없으면 기존 커밋을 사용한다.
 
 1. [package.json](../package.json)의 Node와 pnpm 버전을 사용한다. Corepack으로 pnpm을 활성화하고 `pnpm install --frozen-lockfile`로 의존성을 설치한다. 인수 테스트에 고정된 Playwright 버전에 맞춰 Chromium과 시스템 의존성을 설치한다.
 2. [deploy/test.sh](../deploy/test.sh)가 이미지 게시, `latest` 이미지 검증, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
@@ -38,11 +40,13 @@ CI에서는 두 이미지에 포함된 `package.json`의 버전이 입력값과 
 
 ### Publish와 산출물 보관
 
-앞 단계가 모두 통과하면 `docker-hub` 환경의 게시용 Secrets를 Publish 단계에만 전달한다. [deploy/publish.sh](../deploy/publish.sh)가 임시 Docker 설정 디렉터리로 로그인하고 두 이미지를 `<namespace>/docs-hunter-app`, `<namespace>/docs-hunter-codex`에 같은 태그로 게시한다. 종료 시 로그인 정보를 삭제한다.
+인수 테스트까지 통과하면 GitHub Actions가 빌드한 커밋을 `main`에 푸시한다. 그사이 원격 `main`에 다른 커밋이 추가돼 푸시가 거절되면 이미지 게시 전에 중단한다. 새 커밋을 푸시한 뒤 게시에 실패하면 해당 일반 버전은 이미 사용한 것으로 처리한다.
 
-두 이미지의 버전 태그를 게시하고 SHA-256 다이제스트를 모두 확인한 뒤 같은 이미지로 각 저장소의 `latest`를 갱신한다. CI 실행이 서로의 태그를 덮어쓰지 않도록 한 번에 한 실행만 진행한다. 두 저장소 갱신은 별도 요청이므로 중간에 실패하면 한쪽만 바뀔 수 있다. Jenkins는 버전, 커밋, CI 실행과 시도 번호 중 하나라도 다르면 배포를 중단한다.
+`docker-hub` 환경의 게시용 Secrets는 태그 조회와 게시 단계에만 전달한다. [deploy/publish.sh](../deploy/publish.sh)는 실행마다 임시 Docker 설정 디렉터리로 로그인하고 종료 시 로그인 정보를 삭제한다. 일반 버전은 두 태그의 중복 여부를 다시 확인한 뒤 게시한다.
 
-두 `latest` 갱신까지 성공하면 다음 파일을 `release-<version>-<run_attempt>` 산출물로 업로드한다. 이 파일은 게시 이력과 수동 복구용으로 보관한다.
+두 이미지의 버전 태그를 게시하고 SHA-256 다이제스트를 모두 확인한 뒤 일반 버전일 때만 같은 이미지로 각 저장소의 `latest`를 갱신한다. CI 실행이 서로의 태그를 덮어쓰지 않도록 한 번에 한 실행만 진행한다. 두 저장소 갱신은 별도 요청이므로 중간에 실패하면 한쪽만 바뀔 수 있다. Jenkins는 버전, 커밋, CI 실행과 시도 번호 중 하나라도 다르면 배포를 중단한다.
+
+일반 버전은 두 `latest` 갱신까지, 스냅샷은 두 버전 태그 게시까지 성공하면 다음 파일을 `release-<version>-<run_attempt>` 산출물로 업로드한다. 이 파일은 게시 이력과 수동 복구용으로 보관한다.
 
 - `images.env`의 첫 줄은 `# <IMAGE_TAG>`이고, `APP_IMAGE`와 `CODEX_IMAGE`는 `저장소@sha256:다이제스트` 형식이다.
 - [compose.yaml](../deploy/compose.yaml)은 같은 커밋에서 이 두 변수를 참조하는 서비스 구성이다.

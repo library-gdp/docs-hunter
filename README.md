@@ -66,8 +66,15 @@ deploy/compose-test.sh
 ## 운영 Compose
 
 [GitHub Actions 설정](deploy/README.md#github-actions-준비) 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전(예: `1.2.3`)을 입력한다.
-CI는 입력값을 프로젝트와 MCP 서버 버전에 반영한다. [검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면
-앱과 Codex 이미지를 Docker Hub에 각각 `1.2.3`과 `latest` 두 태그로 게시한다.
+CI는 프로젝트와 MCP 서버에 같은 버전을 적용한다. [검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면
+루트 및 워크스페이스의 `package.json` 변경을 `main`에 반영하고 앱과 Codex 이미지를 Docker Hub에 게시한다.
+
+| 버전 예시 | 같은 버전 재빌드 | 두 이미지에 게시하는 태그 |
+| --- | --- | --- |
+| `1.2.3` | 차단 | `1.2.3`, `latest` |
+| `1.2.3-rc.1` | 차단 | `1.2.3-rc.1`, `latest` |
+| `1.2.44-SNAPSHOT` | 허용 | `1.2.44-SNAPSHOT` |
+
 [Jenkins](deploy/README.md#jenkins-준비)에서 [운영 배포](deploy/README.md#운영-배포-절차)를 실행하면 운영 호스트가 두 이미지의 `latest`를 내려받는다.
 두 이미지가 현재 `main`의 같은 CI 빌드인지 확인하고 해당 다이제스트로 서비스를 갱신한다.
 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
