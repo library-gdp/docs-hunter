@@ -27,8 +27,24 @@ case "$1" in
         echo sha256:active ;;
       *) exit 1 ;;
     esac ;;
+  pull)
+    case "$2" in
+      *-app:latest) printf 'Digest: sha256:%064d\n' 1 ;;
+      *-codex:latest)
+        if [[ ${FAIL:-} == pull ]]; then exit 1; fi
+        if [[ ${FAIL:-} != digest ]]; then printf 'Digest: sha256:%064d\n' 2; fi ;;
+      *) exit 1 ;;
+    esac ;;
   image)
     case "$2" in
+      inspect)
+        [[ $4 == *org.opencontainers.image.version* && $5 == *@sha256:* ]] || exit 1
+        case "${FAIL:-}" in
+          stale) echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-321-2" ;;
+          missing) echo '<no value>' ;;
+          mixed) if [[ $5 == *-codex@* ]]; then echo "${IMAGE_TAG%-*}-3"; else echo "$IMAGE_TAG"; fi ;;
+          *) echo "$IMAGE_TAG" ;;
+        esac ;;
       ls) cat "$RELEASE_ROOT/images" ;;
       rm) [[ ${FAIL:-} != rm || $3 != docs-hunter-ci-app:* ]] ;;
       *) exit 1 ;;
@@ -83,8 +99,7 @@ echo smoke >> "$RELEASE_ROOT/log"
 TIMEOUT
 chmod +x docker timeout
 export REGISTRY_USER=test REGISTRY_PASSWORD=test CONTAINER_REGISTRY=example.org:5000 CONTAINER_REPOSITORY=org/docs
-export IMAGE_PREFIX=ci CI_RUN_ID=321
-export IMAGE_TAG=1234567890123456789012345678901234567890-$CI_RUN_ID-2
+export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-321-2
 if IMAGE_TAG=latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
@@ -203,57 +218,10 @@ TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
 SSH
 chmod +x git ssh
 mkdir host/tmp
-# Exercise the CI handoff with a real ZIP and simulated GitHub API.
-python3 -m zipfile -c release.zip deploy/images.env deploy/compose.yaml
-mv deploy/images.env expected.env
-cat > actions.mjs <<'MOCK'
-import { readFileSync } from 'node:fs'
-import { hash } from 'node:crypto'
-import assert from 'node:assert/strict'
-const repository = 'library-gdp/docs-hunter'
-const base = 'https://api.github.com/repos/' + repository + '/actions/'
-const zip = readFileSync('release.zip')
-const fail = process.env.FAIL
-global.fetch = async (url, init) => {
-  assert.equal(init.headers.Authorization, 'Bearer test')
-  if (url === base + 'runs/321') return Response.json({
-    event: 'workflow_dispatch', path: fail === 'workflow' ? 'other.yml' : '.github/workflows/ci.yml',
-    status: 'completed', conclusion: fail === 'failed' ? 'failure' : 'success',
-    head_repository: { full_name: repository }, head_branch: fail === 'branch' ? 'dev' : 'main',
-    head_sha: process.env.IMAGE_TAG.split('-')[0], run_attempt: 2,
-  })
-  if (url === base + 'runs/321/artifacts?name=release-2') return Response.json({ artifacts: [{
-    name: fail === 'attempt' ? 'release-1' : 'release-2', id: 45, expired: fail === 'expired',
-    digest: fail === 'digest' ? 'bad' : 'sha256:' + hash('sha256', zip),
-  }] })
-  assert.equal(url, base + 'artifacts/45/zip')
-  return new Response(zip)
-}
-MOCK
-fetch_release() {
-  ACTIONS_TOKEN=test node --import ./actions.mjs deploy/fetch-release.mjs
-}
-for failure in workflow failed branch attempt expired digest; do
-  if FAIL=$failure fetch_release 2>error; then exit 1; fi
-done
-if TEST_HEAD=other fetch_release 2>error; then exit 1; fi
-if CI_RUN_ID=abc fetch_release 2>error; then exit 1; fi
-cp deploy/compose.yaml expected.yaml
-echo '# mismatch' >> deploy/compose.yaml
-if fetch_release 2>error; then exit 1; fi
-mv expected.yaml deploy/compose.yaml
-mkdir invalid
-mv release.zip valid.zip
-for change in '1s/-2$/-1/' 's/@sha256:.*/:latest/' 's|/docs-hunter-codex|/other-codex|'; do
-  sed "$change" expected.env > invalid/images.env
-  python3 -m zipfile -c release.zip invalid/images.env deploy/compose.yaml
-  if fetch_release 2>error; then exit 1; fi
-  grep -q 'Invalid image digests or CI tag' error
-done
-mv valid.zip release.zip
-[[ ! -e deploy/images.env ]]
-fetch_release
-cmp deploy/images.env expected.env
+# The deployment host pulls latest without a local CI artifact.
+mv deploy/images.env manual.env
+unset CONTAINER_REGISTRY
+export CONTAINER_REPOSITORY=org/docs-hunter
 export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts
 : > host/log
 export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
@@ -281,8 +249,16 @@ done
 if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
-if CI_RUN_ID=2 bash deploy/production.sh; then exit 1; fi
+if CONTAINER_REPOSITORY=org/docs:tag bash deploy/production.sh; then exit 1; fi
+if CONTAINER_REGISTRY=https://example.org bash deploy/production.sh; then exit 1; fi
 [[ ! -s host/log ]]
+for failure in pull digest missing stale mixed; do
+  : > host/log
+  if FAIL=$failure bash deploy/production.sh >output 2>&1; then exit 1; fi
+  [[ $(readlink host/current) == "$previous" ]]
+  if grep -q '^compose ' host/log; then exit 1; fi
+done
+grep -q 'Mismatched latest images' output
 if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
 grep -q 'Restoring ' output
 if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
@@ -294,6 +270,13 @@ if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
 [[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
 if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
+grep -Fxq "pull docker.io/org/docs-hunter-app:latest" host/log
+grep -Fxq "pull docker.io/org/docs-hunter-codex:latest" host/log
+diff -u - "$previous/images.env" <<EOF
+# $IMAGE_TAG
+APP_IMAGE=docker.io/org/docs-hunter-app@sha256:$(printf '%064d' 1)
+CODEX_IMAGE=docker.io/org/docs-hunter-codex@sha256:$(printf '%064d' 2)
+EOF
 grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
 grep -Fxq '  web: https://web.test' "$previous/docs-hunter.yaml"
 grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
@@ -348,6 +331,7 @@ grep -Fxq CODEX_UID=1201 "$previous/production.env"
 AUTH_ISSUER=https://old.test MCP_URL=https://old.test/mcp SMOKE_MCP_URL=https://old.test/mcp bash deploy/production.sh
 previous=$(readlink host/current)
 unset SMOKE_TOKEN
+mv manual.env deploy/images.env
 # The previous integrated app still needs CODEX_BIN and exclusive access to the login.
 sed -i '/CODEX_IMAGE/d' "$previous/compose.yaml"
 : > host/log

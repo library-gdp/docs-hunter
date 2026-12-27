@@ -45,7 +45,12 @@ case ${RECOVERY:?} in
 esac
 
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
-cp "$OLDPWD"/deploy/{images.env,compose.yaml,smoke.mjs} "$candidate/"
+cp "$OLDPWD"/deploy/{compose.yaml,smoke.mjs} "$candidate/"
+if [[ ${1:-} == --jenkins ]]; then
+  bash "$OLDPWD/deploy/pull-latest.sh" "$3" "$4" > "$candidate/images.env"
+else
+  cp "$OLDPWD/deploy/images.env" "$candidate/"
+fi
 # Database and image settings in the agent environment would override the pinned release.
 unset CONFIG_FILE SMOKE_TOKEN SMOKE_PROJECT SMOKE_MCP_URL DATABASE_URL APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
 grep -Eq '^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
@@ -120,7 +125,9 @@ if [[ $RECOVERY == compatible ]]; then
     compose "$previous" pull app
   fi
 fi
-compose "$candidate" pull app codex
+if [[ ${1:-} != --jenkins ]]; then
+  compose "$candidate" pull app codex
+fi
 compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
 activating=false
 trap recover EXIT

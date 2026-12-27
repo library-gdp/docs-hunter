@@ -8,8 +8,9 @@ fi
 # A plain Pipeline checks out a detached HEAD. Compare with the fetched main.
 main=$(git rev-parse --verify refs/remotes/origin/main)
 [[ $(git rev-parse HEAD) == "$main" ]] || { echo 'Expected origin/main' >&2; exit 1; }
-[[ ${CI_RUN_ID:?} =~ ^[1-9][0-9]*$ ]]
-grep -Exq "# $main-$CI_RUN_ID-[1-9][0-9]*" deploy/images.env
+registry=${CONTAINER_REGISTRY:-docker.io}
+[[ $registry =~ ^[a-z0-9][a-z0-9.-]*(:[0-9]+)?$ ]] || { echo 'Invalid CONTAINER_REGISTRY' >&2; exit 1; }
+[[ ${CONTAINER_REPOSITORY:?} =~ ^[a-z0-9][a-z0-9._/-]*$ ]] || { echo 'Invalid CONTAINER_REPOSITORY' >&2; exit 1; }
 
 # Keep secrets out of argv and the tar archive.
 umask 077
@@ -48,7 +49,8 @@ esac
 unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
 {
   printf '%s\n' "$recovery" "$SMOKE_TEST" "$database_url" "$payload"
-  tar -cf - deploy/{images.env,compose.yaml,deploy.sh,smoke.mjs} -C "$config" "${settings[@]}"
+  printf '%s\n' "$registry/$CONTAINER_REPOSITORY" "$main"
+  tar -cf - deploy/{compose.yaml,deploy.sh,pull-latest.sh,smoke.mjs} -C "$config" "${settings[@]}"
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \
@@ -63,6 +65,8 @@ unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
       IFS= read -r smoke_test
       IFS= read -r database_url
       IFS= read -r payload
+      IFS= read -r repository
+      IFS= read -r revision
       tar -xf -
-      printf "%s\n" "$database_url" "$payload" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins "$smoke_test"
+      printf "%s\n" "$database_url" "$payload" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins "$smoke_test" "$repository" "$revision"
     '

@@ -67,8 +67,8 @@ deploy/compose-test.sh
 
 [GitHub Actions 설정](deploy/README.md#github-actions-준비) 후 **Actions → CI → Run workflow**에서 `main`을 선택한다.
 [검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면 앱과 Codex 이미지를 Docker Hub에 게시한다.
-성공한 실행의 Summary에서 `CI_RUN_ID`를 복사해 [Jenkins](deploy/README.md#jenkins-준비)의 **Build with Parameters**에 입력하면
-해당 이미지의 다이제스트로 [운영 배포](deploy/README.md#운영-배포-절차)를 시작한다.
+[Jenkins](deploy/README.md#jenkins-준비)에서 [운영 배포](deploy/README.md#운영-배포-절차)를 실행하면 운영 호스트가 두 이미지의 `latest`를 내려받는다.
+두 이미지가 현재 `main`의 같은 CI 빌드인지 확인하고 해당 다이제스트로 서비스를 갱신한다.
 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
 Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를

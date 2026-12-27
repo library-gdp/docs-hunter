@@ -1,6 +1,6 @@
 # GitHub Actions CI와 Jenkins 운영 배포
 
-Linux에서 Python 3과 unzip을 준비한다. 루트에서 `pnpm install --frozen-lockfile`로 의존성을 설치한 뒤 `bash deploy/test.sh`로 GitHub API, 레지스트리, Docker, SSH와 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
+Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 의존성을 설치한 뒤 `bash deploy/test.sh`로 레지스트리, Docker, SSH와 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
 
 `node deploy/compose-test.mjs`는 Docker 데몬이나 로그인 없이 Compose CLI로 포트와 운영 앱의 마운트·권한과 모의 환경의 격리를 확인한다.
 
@@ -17,7 +17,7 @@ Linux에서 Python 3과 unzip을 준비한다. 루트에서 `pnpm install --froz
 | Secret | `REGISTRY_PASSWORD` | 위 두 저장소에 게시 가능한 Docker Hub Personal Access Token (Read & Write) |
 
 3. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택한다. 별도 입력값은 없다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
-4. 성공한 실행의 Summary에서 `CI_RUN_ID`를 복사한다. 실행 URL의 `/actions/runs/<숫자>`에 있는 ID이며 화면의 `#번호`와 다르다. Jenkins에서 이 ID로 [운영 배포](#운영-배포-절차)를 별도로 시작한다.
+4. 두 이미지의 `latest`가 갱신되면 Jenkins에서 [운영 배포](#운영-배포-절차)를 별도로 시작한다. CI 실행 번호나 산출물을 전달할 필요는 없다.
 
 ## Jenkins 준비
 
@@ -25,7 +25,7 @@ Linux에서 Python 3과 unzip을 준비한다. 루트에서 `pnpm install --froz
 
 - Controller에 Pipeline, Git, Docker Pipeline, Credentials Binding, Folders와 [Folder Properties Plugin](https://plugins.jenkins.io/folder-properties/)을 설치한다. Folder Properties는 **Expose these properties at build start** 옵션을 지원하는 버전을 사용한다.
 - 운영 애플리케이션을 실행할 Linux Agent 한 대에만 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
-- 두 단계 모두 `node:24.20.0-bookworm`과 같은 작업 공간을 사용한다. 컨테이너에서 GitHub API와 산출물 다운로드 주소, npm 레지스트리에 접근할 수 있어야 한다. Docker 소켓은 컨테이너에 마운트하지 않는다.
+- 배포 단계의 `node:24.20.0-bookworm` 컨테이너에서 npm 레지스트리에 접근할 수 있어야 한다. Docker 소켓은 컨테이너에 마운트하지 않는다.
 
 ### 2. Folder 생성과 환경 변수 등록
 
@@ -35,6 +35,8 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 
 | 이름 | 값 |
 | --- | --- |
+| `CONTAINER_REPOSITORY` | GitHub Actions와 같은 `<namespace>/docs-hunter` 값. 접미사와 태그는 생략한다. |
+| `CONTAINER_REGISTRY` | GitHub Actions와 같은 레지스트리. 생략하면 `docker.io` |
 | `PROD_HOST` | 같은 노드로 접속할 때 `host.docker.internal`. 사용자명과 포트를 제외한 호스트명 또는 IP |
 | `PROD_PORT` | 호스트 OS의 실제 SSH 포트 번호(1–65535). 예시 값은 `2222` |
 | `POSTGRES_HOST` | 운영 앱과 워커에서 접근 가능한 DB 호스트명 또는 IP. 예시 `docs-hunter-postgres` |
@@ -46,11 +48,11 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | `BOOTSTRAP_PROJECT` | 최초 설치 시 만들 프로젝트 이름. 생략하면 `docs-hunter`. 슬래시와 역슬래시는 허용하지 않는다. |
 | `SMOKE_PROJECT` | 일반 배포에서 `SMOKE_TEST=true`일 때만 필요한 프로젝트. 예시 `smoke-test` |
 
-**Expose these properties at build start**를 활성화하고 저장한다. 기존 CI용 `DOCKER_GID`, `CONTAINER_REGISTRY`, `CONTAINER_REPOSITORY`와 게시용 `gdp-docker-common-credentials`는 이 Pipeline에서 더 이상 사용하지 않는다.
+**Expose these properties at build start**를 활성화하고 저장한다. 기존 CI용 `DOCKER_GID`와 게시용 `gdp-docker-common-credentials`는 이 Pipeline에서 사용하지 않는다.
 
-### 3. GitHub Actions 읽기 자격 증명
+### 3. 운영 호스트의 레지스트리 접근
 
-`docs-hunter` 폴더의 Credentials에 **Secret text** 형식으로 ID `docs-hunter-actions-read`를 등록한다. `library-gdp/docs-hunter`만 선택한 GitHub fine-grained personal access token에 **Actions → Read-only** 권한을 부여한다. [실행 정보](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run)와 [산출물 다운로드](https://docs.github.com/en/rest/actions/artifacts#download-an-artifact)에 사용하며, Git 체크아웃 인증은 별도다.
+운영 호스트의 SSH 배포 계정이 두 저장소에서 이미지를 내려받을 수 있도록 준비한다. 비공개 저장소는 해당 계정으로 읽기 전용 토큰을 사용해 `docker login`한다. Jenkins는 GitHub Actions API나 게시용 토큰을 사용하지 않는다.
 
 ### 4. 운영 SSH 설정
 
@@ -91,13 +93,13 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CD`로 입력한 뒤 **Pipeline**을 선택한다. 기존 `docs-hunter/CI` 작업을 전환해도 된다. 자동 실행 트리거는 끈다.
 2. **Pipeline → Definition**을 **Pipeline script from SCM**으로 지정한다. **SCM**은 **Git**, **Repository URL**은 `https://github.com/library-gdp/docs-hunter.git`으로 설정한다. 인증이 필요하면 별도의 Git 읽기 자격 증명을 선택한다.
 3. **Branches to build → Branch Specifier**에는 `*/main` 하나만 두고 **Script Path**를 `Jenkinsfile`로 지정해 저장한다. 이 작업의 SCM 설정에서 빌드 대상을 제한하며 PR이나 브랜치별 작업은 생성하지 않는다.
-4. 새 작업에 매개변수가 보이지 않으면 **Build Now**로 Jenkinsfile을 한 번 읽힌다. `CI_RUN_ID`가 비어 있으면 배포 전에 중단된다.
+4. **Build Now도 운영 배포를 시작한다.** 첫 실행 전 운영 준비를 마치고 실행 권한을 제한한다.
 
 ## 운영 배포 절차
 
-[GitHub Actions 준비](#github-actions-준비)를 마치고 아래 운영 준비 사항을 확인한다. **Jenkins → docs-hunter/CD → Build with Parameters**에서 `CI_RUN_ID`를 입력하고 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다. 실행 권한을 제한한다.
+[GitHub Actions 준비](#github-actions-준비)를 마친 뒤 현재 `main`에서 CI를 실행한다. **Jenkins → docs-hunter/CD → Build with Parameters**에서 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다.
 
-Jenkins는 체크아웃한 `main` 커밋과 일치하는 [수동 CI의 최신 시도](../docs/jenkins-pipeline.md)만 허용한다. CI 이후 `main`이 변경됐거나 산출물이 만료됐다면 현재 `main`에서 CI를 다시 실행한다. 같은 실행을 재시도하면 ID가 유지되고 시도 번호가 바뀐다. 최신 시도가 실패했거나 진행 중이면 배포하지 않는다.
+배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지의 버전 라벨](pull-latest.sh)이 없거나 두 이미지가 서로 다른 빌드에서 왔거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
 
 운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
@@ -145,7 +147,7 @@ Jenkins는 체크아웃한 `main` 커밋과 일치하는 [수동 CI의 최신 �
 기존 설치에서 `current`를 지우거나 `bootstrap`으로 우회하지 않는다.
 이전 Compose가 API 키를 요구하면 이전 워커를 다시 시작할 수 없다. 이전 키도 다시 주입하지 않는다.
 
-1. 운영자가 점검 시간과 수동 전환·복구 절차를 승인한다. GitHub Actions 또는 Jenkins에 보관한 첫 통합 앱 릴리스의
+1. 운영자가 점검 시간과 수동 전환·복구 절차를 승인한다. GitHub Actions에 보관한 첫 통합 앱 릴리스의
    `images.env`, `compose.yaml`과 같은 커밋의 `deploy/smoke.mjs`를 새 릴리스 디렉터리에 준비한다.
    복원한 DB와 격리된 로그인으로 이 조합의 마이그레이션, 실제 렌더링과 복구를 먼저 검증한다.
 2. 자동 배포를 중지하고 `/srv/docs-hunter/deploy.lock`에 배타 잠금을 잡는다. 스모크 외 트래픽과

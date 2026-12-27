@@ -1,7 +1,6 @@
 pipeline {
   agent { label 'docker-host' }
   parameters {
-    string(name: 'CI_RUN_ID', defaultValue: '', trim: true, description: '현재 main 커밋의 성공한 GitHub Actions CI 실행 ID (최신 시도)')
     booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 계정·프로젝트 생성 (current가 없어야 함, 운영 스모크 생략)')
     booleanParam(name: 'SMOKE_TEST', defaultValue: false, description: '일반 배포 후 실제 문서 렌더링 검사 (최초 설치 시 무시)')
   }
@@ -14,22 +13,6 @@ pipeline {
     CI = 'true'
   }
   stages {
-    stage('Fetch release') {
-      agent {
-        docker {
-          image 'node:24.20.0-bookworm'
-          reuseNode true
-        }
-      }
-      steps {
-        withCredentials([string(credentialsId: 'docs-hunter-actions-read', variable: 'ACTIONS_TOKEN')]) {
-          sh 'node deploy/fetch-release.mjs'
-        }
-        archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true
-        // production-config.mjs loads yaml from @hunter/auth.
-        sh 'corepack pnpm --filter @hunter/auth install --prod --frozen-lockfile --ignore-scripts'
-      }
-    }
     stage('Deploy Production') {
       agent {
         docker {
@@ -40,6 +23,8 @@ pipeline {
         }
       }
       steps {
+        // production-config.mjs loads yaml from @hunter/auth.
+        sh 'corepack pnpm --filter @hunter/auth install --prod --frozen-lockfile --ignore-scripts'
         withCredentials([
           usernamePassword(credentialsId: 'docs-hunter-prod-postgres', usernameVariable: 'POSTGRES_USER', passwordVariable: 'POSTGRES_PASSWORD'),
           sshUserPrivateKey(credentialsId: 'docs-hunter-prod-ssh', keyFileVariable: 'PROD_KEY', usernameVariable: 'PROD_USER'),
