@@ -1,3 +1,4 @@
+import { reference, readDocument } from "./files.js"
 import type { Pool, PoolClient } from 'pg'
 import { withAccess, requireScope, type Identity } from './access.js'
 import { createProjectInput, DataError, historyInput, parse, schemas, versionInput } from './input.js'
@@ -133,13 +134,13 @@ export class DocumentService {
   async version(identity: Identity, input: unknown): Promise<Version> {
     const args = parse(versionInput, input)
     return withAccess(this.pool, identity, 'read', args, async (db, projectId) => {
-      const result = await db.query<Row & Pick<Version, 'format' | 'content' | 'html'>>(`
-        SELECT ${columns}, v.content, v.format, CASE WHEN j.status='ready' THEN v.html END html
+      const result = await db.query<Row & Pick<Version, 'format'> & { attempt: number }>(`
+        SELECT ${columns}, v.format, j.attempt
         ${joins} WHERE d.project_id=$1 AND d.id=$2 AND v.id=$3`,
         [projectId, args.documentId, args.versionId])
       const row = result.rows[0]
-      return { ...documentRow(this.origin, row), seq: row.seq, content: row.content,
-        format: row.format, html: row.html }
+      return { ...documentRow(this.origin, row), seq: row.seq, content: await readDocument(reference(row)),
+        format: row.format, html: row.status === 'ready' ? await readDocument(reference(row, row.attempt)) : null }
     })
   }
 }

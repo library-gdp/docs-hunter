@@ -1,10 +1,29 @@
 # docs-hunter Agent 모듈 API 명세
 
-워커는 문서 한 버전을 HTML로 변환할 때 `renderer.render(attempt, version)`을 호출한다. `attempt`는 이번 실행을 식별하고, `version`은 변환할 원문과 표현 요청을 담는다. Agent 모듈은 세션을 열고 에이전트에게 한 번 작업을 요청한 뒤 세션을 정리한다.
+## 운영 워커와 Codex 게이트웨이
 
-이 문서는 애플리케이션 내부 라이브러리의 설계안이다. [문서 접수](architecture.md#도구)는 MCP 서버가 담당하고, 결과 검증과 DB 저장은 워커가 담당한다.
+[공통 계약](../packages/renderer/src/index.ts)의 Dispatcher가 아래 HTTP API를 호출한다.
 
-## 워커가 사용하는 인터페이스
+| 요청 | 동작 |
+|---|---|
+| GET /healthz | 프로세스 응답 검사 |
+| GET /readyz | 로그인, CLI, 임시 공간, 볼륨과 DB 연결 검사 |
+| GET /capacity | 동시 세션 슬롯이 있으면 200, 없으면 503 |
+| POST /v1/renders | JSON 배정 목록을 등록한 직후 202 반환. 결과 스트림은 없다. |
+| DELETE /v1/renders/{attemptId} | 해당 시도가 속한 세션을 취소하고 정리 결과 반환 |
+
+POST 본문은 `documents` 배열, 양의 정수 `timeoutMs`(최대 3,600,000), `maxAttempts`로 구성한다. 배열에는 1~10개의 서로 다른 시도 UUID인 `id`와 상대 경로 `rawRef` 쌍을 넣는다. 원문, 모델 설정과 추가 필드는 거절한다. 형식 오류는 400, 중복 시도는 409, 여유 슬롯 부족은 503이다. 완료·취소 ID는 5분간 보관한다.
+
+게이트웨이는 실행 전 DB에서 시도와 프로젝트, 참조를 검증하고 임대 잔여 시간으로 실행 기한을 제한한다. 한 스레드의 한 턴에서 다음 도구를 반복 호출한다.
+
+- `read_document(index, offset?)`는 배정 순서의 0부터 시작하는 인덱스로 원문 일부와 형식, 표현 요청, 다음 위치를 반환한다.
+- `finish_document(index, html?)`는 즉시 검증과 파일 게시, DB 전환을 수행한다. HTML 생략은 해당 문서의 실패다. 반환값의 `changed`는 작업 상태 갱신 여부다.
+
+## 단일 문서 어댑터와 모의 테스트
+
+아래 단일 문서 계약은 모의 워커와 SDK 단위 테스트에서 사용한다. 운영 배정과 복구에는 위의 비동기 계약을 적용한다.
+
+## 모의 워커가 사용하는 인터페이스
 
 | 시점 | 호출 | 결과 |
 | --- | --- | --- |
@@ -13,7 +32,7 @@
 
 ### 1. 렌더러 만들기
 
-애플리케이션 시작 코드가 [워커 설정](rendering.md#의존성-역전)을 읽어 두 인자를 준비한다. 아래는 Codex를 사용하고 한 번의 시도에 1시간을 허용하는 예시다.
+애플리케이션 시작 코드가 [워커 설정](rendering.md#설정-파일)을 읽어 두 인자를 준비한다. 아래는 Codex를 사용하고 한 번의 시도에 1시간을 허용하는 예시다.
 
 ```text
 provider = registry.resolve("codex")
@@ -22,7 +41,7 @@ renderer = createRenderer(provider, seconds(3600))
 
 | 인자 | 타입 | 설명 |
 | --- | --- | --- |
-| `provider` | `AgentProvider` | 설정에 지정한 이름으로 찾은 공급자 어댑터 객체다. Codex의 경우 내부 HTTP 게이트웨이를 호출한다. |
+| `provider` | `AgentProvider` | 설정에 지정한 이름으로 찾은 공급자 어댑터 객체다. 테스트에서는 로컬 SDK 또는 모의 어댑터를 사용한다. |
 | `timeout` | `Duration` | 세션 생성부터 최종 응답까지 허용하는 시간이다. 양수인 `timeout_seconds`를 시간 값으로 변환한다. |
 
 시작 코드는 반환된 `Renderer`를 워커에 전달한다. 여러 작업이 같은 렌더러를 동시에 사용해도 세션, 제한 시간과 취소 범위는 호출마다 독립적이다.
@@ -98,7 +117,7 @@ Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`�
 
 [OpenAI Codex SDK의 TypeScript 사용법](https://github.com/openai/codex/blob/main/sdk/typescript/README.md)에 따라 내부 계약을 다음과 같이 구현한다.
 
-- 워커의 open은 로컬 세션을 생성하고 runTurn은 [내부 API](codex-container.md)로 요청한다. 게이트웨이는 준비 검사와 원격 open에서 이미지에 포함된 CLI로 전용 계정의 ChatGPT 로그인을 확인한다. 원격 open 오류는 해당 단계로 기록한다. 시도별 정리 대상에서 공유 로그인 디렉터리는 제외한다.
+- 단일 문서 SDK 테스트는 로컬 모의 응답 서버에 연결한다. 시도별 정리 대상에서 공유 로그인 디렉터리는 제외한다.
 - `open`은 시도 ID에 실행 자원을 연결하고 `codex.startThread()`로 새 스레드를 만든다. 재시도에도 이전 스레드를 이어 쓰지 않는다.
 - `runTurn`은 남은 시간과 호출 취소를 반영한 `AbortSignal`을 `thread.run(input, { signal })`에 전달한다. 성공한 호출의 `finalResponse`만 워커의 HTML 검증 단계로 넘긴다.
 - `cancel`은 실행 중단을 요청한다. `close`와 `cleanup`은 어댑터가 구현할 정리 계약이다. 취소 신호를 보낸 뒤에도 실행 자원이 남는지 확인한다. 워커 강제 종료 후에는 별도 회수 작업이 시도 ID로 해당 자원만 정리할 수 있어야 한다.

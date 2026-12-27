@@ -37,7 +37,7 @@ Docker 공식 이미지에서 실행 파일 두 개를 작업 공간으로 복�
 ## 3. Images — 서비스 이미지 빌드
 
 [deploy/compose-build.sh](../deploy/compose-build.sh)가 저장소 루트를 빌드 컨텍스트로 사용한다. [deploy/Dockerfile](../deploy/Dockerfile)에서 웹, 인증, MCP, 워커를 하나의 앱 이미지로 빌드한다. 같은 태그의 `docs-hunter-ci-codex` 이미지는 SDK와 네이티브 CLI를 포함한다.
-[이미지 검사](../deploy/check-images.sh)는 네트워크를 끄고 앱의 SDK 제외 여부, 비루트 CLI 실행과 로그인 없는 게이트웨이의 상태 응답을 검사한다.
+[이미지 검사](../deploy/check-images.sh)는 네트워크를 끄고 Codex 이미지의 작업 디렉터리를 `apps/codex/agents/` 전체와 재귀 비교한다. 앱의 하네스·SDK 제외 여부, 비루트 CLI 실행과 로그인 없는 게이트웨이의 상태 응답도 검사한다.
 
 호스트 Docker 데몬에 `docs-hunter-ci-app`과 `docs-hunter-ci-codex`를 같은 `<커밋 SHA>-<빌드 번호>` 태그로 저장한다.
 

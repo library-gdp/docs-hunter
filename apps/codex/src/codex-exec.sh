@@ -3,4 +3,7 @@
 set -eu
 [ "$1" = exec ] || exit 1
 shift
-exec "$HUNTER_CODEX" exec --no-subagents --ephemeral --ignore-user-config --no-read-memories "$@"
+if [ -z "${HUNTER_SESSION:-}" ]; then
+  set -- --no-subagents "$@"
+fi
+exec "$HUNTER_CODEX" exec --ephemeral --ignore-user-config --no-read-memories "$@"

@@ -1,3 +1,4 @@
+import { reference, writeDocument } from "./files.js"
 import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { withAccess, type Identity } from './access.js'
@@ -53,13 +54,17 @@ export async function submit(pool: Pool, origin: string, identity: Identity, inp
         SELECT seq,directory_path FROM versions WHERE document_id=$1 ORDER BY seq DESC LIMIT 1`, [id])
       const path = input.directoryPath ?? last?.directory_path ?? source?.path.split('/').slice(0,-1) ?? []
       const { rows: [version] } = await db.query(`
-        INSERT INTO versions (document_id,seq,title,content,format,render_prompt,revision,directory_path)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [id, (last?.seq ?? 0) + 1, input.title, input.content, input.format,
+        INSERT INTO versions (document_id,seq,title,format,render_prompt,revision,directory_path)
+        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [id, (last?.seq ?? 0) + 1, input.title, input.format,
           input.renderPrompt, source?.revision, path])
       await db.query(`
         INSERT INTO jobs (realm,user_id,request_id,fingerprint,version_id)
         VALUES ($1,$2,$3,$4,$5)`, [...key, fingerprint, version.id])
+      await writeDocument(reference({
+        project_id: projectId, kind: source ? 'source' : 'workflow',
+        directory_path: path, version_id: version.id,
+      }), input.content)
       return (await previous(db, projectId))!
     })
   } catch (error) {

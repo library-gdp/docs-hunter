@@ -1,3 +1,4 @@
+import { readDocument, reference, writeDocument } from "@hunter/data/files";
 import { readFileSync } from "node:fs";
 import { requeueInterrupted } from "../src/queue";
 import { Pool } from "pg";
@@ -40,27 +41,49 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await db.query(
           readFileSync(file, "utf8").split("-- Down Migration")[0],
         );
+      await db.query("ALTER TABLE versions DROP COLUMN content, DROP COLUMN html");
     });
     beforeEach(async () => {
       await db.query(`
       TRUNCATE projects CASCADE;
       WITH p AS (INSERT INTO projects(realm,name) VALUES('r','docs') RETURNING id),
         d AS (INSERT INTO documents(project_id,kind,path) SELECT id,'source','a.md' FROM p RETURNING id),
-        v AS (INSERT INTO versions(document_id,seq,title,content,format,render_prompt,directory_path)
-          SELECT id,1,'Doc','raw','markdown','table','{}' FROM d RETURNING id)
+        v AS (INSERT INTO versions(document_id,seq,title,format,render_prompt,directory_path)
+          SELECT id,1,'Doc','markdown','table','{}' FROM d RETURNING id)
         INSERT INTO jobs(version_id,user_id,realm,request_id,fingerprint) SELECT id,'u','r','req','f' FROM v;
     `);
+      await writeDocument(reference(await stateRow()), "raw");
     });
     afterAll(async () => {
       await db.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
       await db.end();
     });
-    const state = async () =>
-      (
-        await db.query(
-          "SELECT status,attempt,error_code,content,html FROM jobs j JOIN versions v ON v.id=j.version_id",
-        )
-      ).rows[0];
+    const stateRow = async () => (await db.query(`
+      SELECT j.*,d.project_id,d.kind,v.directory_path FROM jobs j
+      JOIN versions v ON v.id=j.version_id JOIN documents d ON d.id=v.document_id`)).rows[0];
+    const state = async () => {
+      const row = await stateRow();
+      return { ...row, content: await readDocument(reference(row)),
+        html: row.status === "ready" ? await readDocument(reference(row, row.attempt)) : null };
+    };
+    it("dispatches 73 jobs in eight sessions and skips unexpired work", async () => {
+      await db.query(`WITH v AS (
+        INSERT INTO versions(document_id,seq,title,format,directory_path)
+        SELECT d.id,n,'title','text','{}' FROM documents d,generate_series(2,73) n RETURNING id)
+        INSERT INTO jobs(version_id,user_id,realm,request_id,fingerprint)
+        SELECT id,'u','r',id::text,'f' FROM v`);
+      const sizes: number[] = [];
+      const adapter = { name: "codex", async ready() { return true; }, async cleanup() {},
+        async dispatch({ documents }: import("@hunter/renderer").Batch) {
+          sizes.push(documents.length);
+          expect(documents[0].rawRef).toContain("/normal-document/raw/");
+        } };
+      while (await queue.dispatch(adapter)) {}
+      expect(sizes).toEqual([10,10,10,10,10,10,10,3]);
+      expect((await db.query("SELECT count(*)::int n FROM jobs WHERE lease_until>now()+interval '59 minutes'")).rows[0].n).toBe(73);
+      await queue.recover();
+      expect(await queue.dispatch(adapter)).toBe(false);
+    });
     const due = () => db.query("UPDATE jobs SET available_at=now()");
     const expire = () => db.query("UPDATE jobs SET lease_until=now()");
     it("restarts the final attempt and leaves published output intact", async () => {
@@ -89,7 +112,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await requeueInterrupted(db)).toBe(1);
       const resumed = (await queue.claim("new"))!;
       expect(resumed.number).toBe(last.number + 1);
-      expect(await queue.renew(last)).toBe(false);
+      expect(await queue.finish(last, { html: "<p>stale</p>" })).toBe(false);
       const cleanup = vi.fn(async () => {});
       await queue.reclaim(new Map([["old", { cleanup }]]));
       expect(cleanup).toHaveBeenCalledWith(first.id);
@@ -116,9 +139,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).filter(Boolean);
       expect(claims).toHaveLength(1);
       const a = claims[0]!;
-      expect(await queue.renew(a)).toBe(true);
       await expire();
-      expect(await queue.renew(a)).toBe(false);
       expect(await queue.finish(a, { html: "<p>late</p>" })).toBe(false);
       await queue.recover();
       expect(await queue.claim("new")).toBeUndefined();

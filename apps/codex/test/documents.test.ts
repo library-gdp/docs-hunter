@@ -1,0 +1,72 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Pool } from "pg";
+import { expect, it, vi } from "vitest";
+import { DocumentService, provisionProject } from "@hunter/data";
+import { Queue } from "../../worker/src/queue";
+import { writeSession } from "../src/codex";
+
+it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the bundled MCP in isolation", async () => {
+  const schema = "batch_" + crypto.randomUUID().replaceAll("-", "");
+  const url = new URL(process.env.TEST_DATABASE_URL!);
+  url.searchParams.set("options", "-c search_path=" + schema);
+  const db = new Pool({ connectionString: url.href });
+  const home = await mkdtemp(join(tmpdir(), "batch-"));
+  const client = new Client({ name: "test", version: "1" });
+  vi.stubEnv("DATABASE_URL", url.href);
+  vi.stubEnv("DOCUMENT_ROOT", join(home, "volume"));
+  try {
+    await db.query("CREATE SCHEMA " + schema);
+    for (const file of ["packages/data/migrations/1798156800000_documents.sql",
+      "apps/worker/migrations/1798156800001_worker.sql",
+      "apps/worker/migrations/1798156800002_deploy_interruptions.sql"])
+      await db.query(await readFile(new URL("../../../" + file, import.meta.url), "utf8"));
+    await db.query("ALTER TABLE versions DROP COLUMN content, DROP COLUMN html");
+    const actor = { realm: "r", userId: "u", scopes: ["read", "write"] };
+    const service = new DocumentService(db, "https://docs.example");
+    const project = "test";
+    await provisionProject(db, { ...actor, project, read: true, write: true });
+    const submit = (requestId: string) => service.upload_workflow_document(actor, {
+      project, runId: "run", taskName: "task", title: "doc", requestId, format: "text",
+      content: "raw-" + requestId, directoryPath: ["한글"],
+    });
+    const receipts = [await submit("a"), await submit("b")];
+    await new Queue(db, 3).dispatch({
+      name: "codex", async ready() { return true; }, async cleanup() {},
+      async dispatch(batch) {
+        expect(batch.documents).toHaveLength(2);
+        expect(batch.documents[0].rawRef).toContain("/task-document/raw/한글/");
+        await client.connect(new StdioClientTransport({
+          command: process.execPath,
+          cwd: join(import.meta.dirname, "../agents"),
+          args: ["--import", "tsx", "mcp/documents.ts"],
+          env: { HUNTER_SESSION: writeSession(home, batch) },
+        }));
+        const read = await client.callTool({ name: "read_document", arguments: { index: 0 } });
+        expect(JSON.stringify(read.content)).toContain("raw-");
+        const finish = (index: number, html: string) =>
+          client.callTool({ name: "finish_document", arguments: { index, html } });
+        expect((await finish(2, "<p>outside</p>")).isError).toBe(true);
+        await finish(0, "<p>first</p>");
+        await finish(0, "<p>overwrite</p>");
+        const versions = () => Promise.all(receipts.map(({ projectId, documentId, versionId }) =>
+          service.version(actor, { projectId, documentId, versionId })));
+        expect((await versions()).map(v => v.status).sort()).toEqual(["ready", "rendering"]);
+        await finish(1, "<script>bad</script>");
+        expect(await versions()).toEqual(expect.arrayContaining([
+          expect.objectContaining({ status: "ready", html: "<p>first</p>" }),
+          expect.objectContaining({ status: "failed", errorCode: "UNSAFE_HTML", html: null }),
+        ]));
+      },
+    });
+  } finally {
+    await client.close();
+    await db.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+    await db.end();
+    await rm(home, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  }
+}, 15000);

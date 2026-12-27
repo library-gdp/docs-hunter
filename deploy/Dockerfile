@@ -1,5 +1,6 @@
 FROM node:24.20.0-bookworm-slim AS base
 WORKDIR /srv
+RUN install -d -o node -g node -m 0750 /var/lib/documents
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global "$(node -p 'require("./package.json").packageManager')" --no-audit --no-fund
@@ -22,13 +23,16 @@ FROM base AS codex
 ENV NODE_ENV=production
 RUN --mount=type=cache,target=/pnpm pnpm --filter @hunter/codex... install --prod --frozen-lockfile --store-dir /pnpm
 COPY packages/renderer/src packages/renderer/src
+COPY packages/data/src packages/data/src
 COPY apps/codex/src apps/codex/src
 # The slim base lacks a system trust store for the native Codex client.
 RUN mkdir -p /etc/ssl/certs && node -p "require('node:tls').rootCertificates.join('\n')" > /etc/ssl/certs/ca-certificates.crt
 WORKDIR /srv/apps/codex
 RUN node src/native.mjs && codex --version && test -x src/codex-exec.sh
+WORKDIR /srv/apps/codex/agents
+COPY apps/codex/agents/ ./
 USER node
-CMD ["node", "--import", "tsx", "src/main.ts"]
+CMD ["node", "--import", "tsx", "../src/main.ts"]
 
 FROM base AS app
 ENV NODE_ENV=production

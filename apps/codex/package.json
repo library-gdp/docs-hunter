@@ -11,11 +11,15 @@
     "zod": "4.6.7",
     "@hunter/renderer": "workspace:*",
     "@openai/codex-sdk": "0.180.0",
-    "tsx": "4.23.16"
+    "tsx": "4.23.16",
+    "@hunter/data": "workspace:*",
+    "pg": "8.23.1",
+    "@modelcontextprotocol/sdk": "1.32.3"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
     "typescript": "5.9.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@types/pg": "8.23.1"
   }
 }
