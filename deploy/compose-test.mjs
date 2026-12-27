@@ -1,11 +1,16 @@
 // Resolve both projects without a daemon, repository .env or real login.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 
+const { parse } = createRequire(resolve('packages/auth/package.json'))('yaml')
+const composeFile = 'deploy/compose.yaml'
 const url = 'postgresql://user:pass@postgres.example:5432/docs'
 function config(...overrides) {
   const output = execFileSync('docker', [
-    'compose', '--env-file', '/dev/null', '-f', 'deploy/compose.yaml', ...overrides,
+    'compose', '--env-file', '/dev/null', '-f', composeFile, ...overrides,
     'config', '--format', 'json',
   ], {
     env: {
@@ -47,8 +52,15 @@ for (const service of [app, worker, codex]) {
   assert.equal(service.environment.DATABASE_URL, url)
   assert.ok(service.volumes.some(v => v.source === 'documents' && v.target === service.environment.DOCUMENT_ROOT))
 }
-assert.equal(codex.volumes[0].source, '/fixture/login')
-assert.equal(codex.volumes[0].bind.create_host_path, false)
+const login = codex.volumes.find(v => v.target === codex.environment.CODEX_HOME)
+assert.equal(login?.type, 'bind')
+assert.equal(login.source, '/fixture/login')
+// Compose 2.38.2 serializes create_host_path: false as bind: {}.
+// Check the explicit opt-out in the source as well as the resolved mount.
+const source = parse(readFileSync(composeFile, 'utf8'))
+const loginSpec = source.services.codex.volumes.find(v => v.target === login.target)
+assert.equal(loginSpec?.bind?.create_host_path, false, 'Codex login must set create_host_path: false')
+if ('create_host_path' in login.bind) assert.equal(login.bind.create_host_path, false)
 assert.doesNotMatch(JSON.stringify(codex), /CONFIG_PATH/)
 assert.doesNotMatch(JSON.stringify([app, worker]), /\/fixture\/|CODEX_HOME/)
 const { services: mock, networks: testNetworks } = config('-f', 'deploy/compose.test.yaml')
