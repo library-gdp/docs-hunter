@@ -20,8 +20,12 @@ while read -r name tag id; do
     docs-hunter-ci-app|docs-hunter-ci-codex|"$repo-app"|"$repo-codex") ;;
     *) continue ;;
   esac
-  printf '%s\n' "$tag" | grep -Eq '^[a-f0-9]{40}-[0-9]+(-[0-9]+)?$' || continue
   if printf '%s\n' "$used" | grep -Fxq "$id"; then continue; fi
+  if ! printf '%s\n' "$tag" | grep -Eq '^[a-f0-9]{40}-[0-9]+(-[0-9]+)?$'; then
+    # A manually applied version tag alone does not identify a CI build.
+    labels=$(bash "$(dirname "$0")/image-labels.sh" "$id" 2>/dev/null) || continue
+    [ "${labels%%:*}" = "$tag" ] || continue
+  fi
   docker image rm "$name:$tag" </dev/null || status=1
 done <<EOF
 $images

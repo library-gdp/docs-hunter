@@ -6,7 +6,7 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 
 ## GitHub Actions 준비
 
-1. Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` 저장소를 준비한다. 두 저장소 모두 `latest`는 덮어쓰기를 허용하고 실행별 태그는 변경되지 않도록 보호한다. 복구에 필요한 다이제스트를 보존한다. 기본 러너는 Linux amd64 이미지를 빌드하므로 운영 호스트 아키텍처를 확인한다.
+1. Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` 저장소를 준비한다. 두 저장소 모두 `latest`와 `-SNAPSHOT`으로 끝나는 태그는 덮어쓰기를 허용하고 나머지 버전 태그는 보호한다. 복구에 필요한 다이제스트를 보존한다. 기본 러너는 Linux amd64 이미지를 빌드하므로 운영 호스트 아키텍처를 확인한다.
 2. GitHub 저장소 **Settings → Environments**에서 `docker-hub` 환경을 만든다. **Deployment branches and tags**에서 브랜치 `main`만 허용한다. 아래 값을 이 환경의 Variables와 Secrets에 등록한다.
 
 | 구분 | 이름 | 설정값 |
@@ -16,8 +16,17 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 | Secret | `REGISTRY_USER` | Docker Hub 토큰을 발급한 사용자명 |
 | Secret | `REGISTRY_PASSWORD` | 위 두 저장소에 게시 가능한 Docker Hub Personal Access Token (Read & Write) |
 
-3. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택한다. 별도 입력값은 없다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
-4. 두 이미지의 `latest`가 갱신되면 Jenkins에서 [운영 배포](#운영-배포-절차)를 별도로 시작한다. CI 실행 번호나 산출물을 전달할 필요는 없다.
+3. GitHub Actions의 `GITHUB_TOKEN`이 `contents: write` 권한으로 `main`에 버전 커밋을 푸시할 수 있어야 한다. 저장소 정책으로 푸시가 거절되면 이미지 게시 전에 중단한다.
+4. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전을 입력한다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
+5. 두 이미지의 `latest`가 갱신되면 Jenkins에서 [운영 배포](#운영-배포-절차)를 별도로 시작한다. CI 실행 번호나 산출물을 전달할 필요는 없다.
+
+### 버전 입력과 재시도
+
+- `1.2.3` 또는 `1.2.3-rc.1`처럼 128자 이내의 SemVer를 입력한다. `v` 접두사와 `+빌드정보`는 허용하지 않는다. `latest`는 직접 입력할 수 없다.
+- 일반 버전은 `main`의 루트 `package.json` 이력에 있거나 앱·Codex 저장소 중 한 곳이라도 태그가 있으면 빌드 전에 거부한다. `1.2.3-rc.1`, `1.2.3-snapshot`, `1.2.3-SNAPSHOT.1`도 일반 버전으로 처리한다.
+- 대문자 `-SNAPSHOT`으로 끝나는 버전(예: `1.2.44-SNAPSHOT`)은 재빌드할 수 있다. 같은 버전 태그를 덮어쓰고 `latest`를 그대로 둔다. 매 실행의 다이제스트는 GitHub Actions 산출물에 남는다.
+- 두 경우 모두 검증을 통과하면 루트와 각 워크스페이스의 `package.json` 변경을 `main`에 커밋한다. 변경이 없으면 빈 커밋을 만들지 않는다. **Re-run jobs**는 같은 입력으로 실행 시점의 `main`을 다시 빌드한다. 일반 버전이 이미 커밋됐거나 한쪽이라도 게시됐다면 새 버전으로 **Run workflow**를 실행한다.
+- 스냅샷 커밋으로 `main`이 바뀌면 기존 `latest`의 커밋과 달라져 Jenkins 배포가 차단된다. 운영 중인 서비스는 그대로 유지된다. 다음 배포 전에 새 일반 버전으로 CI를 실행한다.
 
 ## Jenkins 준비
 
@@ -99,7 +108,7 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 [GitHub Actions 준비](#github-actions-준비)를 마친 뒤 현재 `main`에서 CI를 실행한다. **Jenkins → docs-hunter/CD → Build with Parameters**에서 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다.
 
-배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지의 버전 라벨](pull-latest.sh)이 없거나 두 이미지가 서로 다른 빌드에서 왔거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
+배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지 라벨](pull-latest.sh)이 누락되거나 두 이미지의 버전 또는 CI 실행 번호가 다르거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
 
 운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
