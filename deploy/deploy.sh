@@ -11,8 +11,8 @@ if [[ ${1:-} == --jenkins ]]; then
   [[ $database_url == postgresql://?* ]]
   case "${RECOVERY:?}:$2" in
     bootstrap:false) [[ -n $payload ]] ;;
-    compatible:true) [[ -n $payload && -s $smoke_file ]] ;;
-    compatible:false) [[ -z $payload ]] ;;
+    compatible:true|volume:true) [[ -n $payload && -s $smoke_file ]] ;;
+    compatible:false|volume:false) [[ -z $payload ]] ;;
     *) echo "Invalid Jenkins deployment mode" >&2; exit 1 ;;
   esac
 elif [[ ${1:-} == --database-stdin ]]; then
@@ -26,7 +26,7 @@ flock -n 9
 previous=$(readlink -f current || true)
 case ${RECOVERY:?} in
   bootstrap) [[ ! -e current && ! -L current ]] ;;
-  compatible)
+  compatible|volume)
     [[ -L current && -f "$previous/images.env" ]]
     if ! grep -Fq '${APP_IMAGE:' "$previous/compose.yaml"; then
       echo 'Previous Compose uses separate services. Manual cutover required. See deploy/README.md.' >&2
@@ -36,8 +36,14 @@ case ${RECOVERY:?} in
       echo 'Previous Compose manages PostgreSQL. Manual cutover required. See deploy/README.md.' >&2
       exit 1
     fi
-    if ! grep -Fq 'DOCUMENT_ROOT:' "$previous/compose.yaml"; then
-      echo 'Previous app requires DB body columns. Manual volume cutover required. See deploy/README.md.' >&2
+    if [[ $RECOVERY == volume ]]; then
+      [[ ${1:-} == --jenkins && -s "$previous/compose.yaml" ]] || exit 1
+      if grep -Fq 'DOCUMENT_ROOT:' "$previous/compose.yaml"; then
+        echo 'Already using a document volume. Disable MIGRATE_DOCUMENT_VOLUME.' >&2
+        exit 1
+      fi
+    elif ! grep -Fq 'DOCUMENT_ROOT:' "$previous/compose.yaml"; then
+      echo 'Previous app requires DB body columns. Use MIGRATE_DOCUMENT_VOLUME after blocking writes. See deploy/README.md.' >&2
       exit 1
     fi
     ;;
@@ -118,7 +124,7 @@ recover() {
   exit 1
 }
 
-if [[ $RECOVERY == compatible ]]; then
+if [[ $RECOVERY != bootstrap ]]; then
   if split_release "$previous"; then
     compose "$previous" pull app codex
   else
@@ -128,9 +134,17 @@ fi
 if [[ ${1:-} != --jenkins ]]; then
   compose "$candidate" pull app codex
 fi
-compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
 activating=false
-trap recover EXIT
+if [[ $RECOVERY == volume ]]; then
+  source "$OLDPWD/deploy/volume.sh"
+  prepare_volume
+fi
+compose "$candidate" run --rm --no-deps --pull never --user node app pnpm migrate
+if [[ $RECOVERY == volume ]]; then
+  verify_volume
+else
+  trap recover EXIT
+fi
 if [[ $RECOVERY == compatible ]]; then
   if split_release "$previous"; then
     compose "$previous" stop worker

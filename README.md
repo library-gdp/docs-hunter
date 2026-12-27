@@ -81,7 +81,7 @@ Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기�
 워커는 같은 앱 이미지로 독립 실행한다. 워커와 Codex만 내부망에서 `http://codex:8080`으로 통신한다.
 게이트웨이는 공유 DB 네트워크에서도 접근할 수 있으므로 신뢰하는 단일 호스트와 네트워크에서만 사용한다.
 세 컨테이너가 같은 `documents` 볼륨을 `/var/lib/documents`에 마운트한다. 운영 DB와 함께 백업한다.
-**기존 DB에 원문이 있는 설치는 [볼륨 전환 절차](deploy/README.md#문서-볼륨으로-첫-전환)를 먼저 확인한다.**
+**기존 DB에 원문이 있는 설치는 [볼륨 전환 절차](deploy/README.md#문서-볼륨으로-첫-전환)에 따라 쓰기를 차단한 뒤 Jenkins에서 `MIGRATE_DOCUMENT_VOLUME`을 최초 한 번만 선택한다.**
 
 Jenkins 배포에서는 [Folder Properties와 DB 자격 증명](deploy/README.md#5-운영-자격-증명)으로 접속 문자열을 자동 생성한다.
 수동 배포 환경에 검증한 이미지의 다이제스트 참조(`APP_IMAGE`, `CODEX_IMAGE`)와 `DATABASE_URL`을 설정한다.
