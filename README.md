@@ -65,12 +65,11 @@ deploy/compose-test.sh
 
 ## 운영 Compose
 
-Jenkins의 일반 Pipeline `docs-hunter/CI`는 SCM에서 `*/main`만 빌드한다.
-[검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면 앱과 Codex 이미지를 Docker Hub의
-`<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시한다. Folder Properties와 전역 자격 증명 설정은
-[Jenkins 준비](deploy/README.md#jenkins-준비)를 따른다.
-
-게시 직후 CD 컨테이너가 같은 Jenkins 노드의 호스트 OS에 SSH로 접속해 [운영 배포](deploy/README.md#운영-배포-절차)를 자동 실행한다. 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
+[GitHub Actions 설정](deploy/README.md#github-actions-준비) 후 **Actions → CI → Run workflow**에서 `main`을 선택한다.
+[검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면 앱과 Codex 이미지를 Docker Hub에 게시한다.
+성공한 실행의 Summary에서 `CI_RUN_ID`를 복사해 [Jenkins](deploy/README.md#jenkins-준비)의 **Build with Parameters**에 입력하면
+해당 이미지의 다이제스트로 [운영 배포](deploy/README.md#운영-배포-절차)를 시작한다.
+운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
 Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.

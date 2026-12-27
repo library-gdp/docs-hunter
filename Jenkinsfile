@@ -1,6 +1,7 @@
 pipeline {
   agent { label 'docker-host' }
   parameters {
+    string(name: 'CI_RUN_ID', defaultValue: '', trim: true, description: '현재 main 커밋의 성공한 GitHub Actions CI 실행 ID (최신 시도)')
     booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 계정·프로젝트 생성 (current가 없어야 함, 운영 스모크 생략)')
     booleanParam(name: 'SMOKE_TEST', defaultValue: false, description: '일반 배포 후 실제 문서 렌더링 검사 (최초 설치 시 무시)')
   }
@@ -13,85 +14,20 @@ pipeline {
     CI = 'true'
   }
   stages {
-    stage('Prepare') {
-      agent {
-        docker {
-          image 'docker:29-cli'
-          reuseNode true
-        }
-      }
-      steps {
-        sh '''
-          mkdir -p "$HOME/bin" "$HOME/.docker/cli-plugins"
-          cp /usr/local/bin/docker "$HOME/bin/"
-          cp /usr/local/libexec/docker/cli-plugins/docker-compose "$HOME/.docker/cli-plugins/"
-        '''
-      }
-    }
-    stage('Verify') {
+    stage('Fetch release') {
       agent {
         docker {
           image 'node:24.20.0-bookworm'
           reuseNode true
-          args "--network host --group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
         }
       }
       steps {
-        script {
-          env.REVISION = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-          env.IMAGE_PREFIX = 'docs-hunter-ci'
-          env.IMAGE_TAG = "${env.REVISION}-${env.BUILD_NUMBER}"
-        }
-        sh '''
-          export PATH="$HOME/bin:$PATH"
-          npm install -g --prefix "$HOME" "$(node -p 'require("./package.json").packageManager')" --no-audit --no-fund
-          pnpm install --frozen-lockfile
-          bash deploy/test.sh
-          bash deploy/check.sh
-          cp /usr/local/bin/node "$HOME/bin/"
-        '''
-      }
-    }
-    stage('Images') {
-      agent {
-        docker {
-          image 'docker:29-cli'
-          reuseNode true
-          args "--group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
-        }
-      }
-      steps {
-        sh '''
-          sh deploy/compose-build.sh
-          sh deploy/check-images.sh
-        '''
-      }
-    }
-    stage('Mock acceptance') {
-      agent {
-        docker {
-          image 'mcr.microsoft.com/playwright:v1.66.0-noble'
-          reuseNode true
-          args "--network host --group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
-        }
-      }
-      steps {
-        sh 'PATH="$HOME/bin:$PATH" SKIP_BUILD=1 bash deploy/compose-test.sh'
-      }
-    }
-    stage('Publish') {
-      agent {
-        docker {
-          image 'docker:29-cli'
-          reuseNode true
-          args "--group-add ${env.DOCKER_GID} -v /var/run/docker.sock:/var/run/docker.sock"
-        }
-      }
-      steps {
-        withCredentials([usernamePassword(credentialsId: 'gdp-docker-common-credentials', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
-          sh 'sh deploy/publish.sh'
+        withCredentials([string(credentialsId: 'docs-hunter-actions-read', variable: 'ACTIONS_TOKEN')]) {
+          sh 'node deploy/fetch-release.mjs'
         }
         archiveArtifacts artifacts: 'deploy/images.env,deploy/compose.yaml', fingerprint: true
+        // production-config.mjs loads yaml from @hunter/auth.
+        sh 'corepack pnpm --filter @hunter/auth install --prod --frozen-lockfile --ignore-scripts'
       }
     }
     stage('Deploy Production') {
@@ -128,17 +64,7 @@ pipeline {
   }
   post {
     cleanup {
-      script {
-        try {
-          if (env.IMAGE_TAG && fileExists('deploy/cleanup-images.sh')) {
-            if (sh(script: 'sh deploy/cleanup-images.sh', returnStatus: true) != 0) {
-              echo 'Warning: CI image cleanup incomplete. Check Docker logs above.'
-            }
-          }
-        } finally {
-          deleteDir()
-        }
-      }
+      deleteDir()
     }
   }
 }

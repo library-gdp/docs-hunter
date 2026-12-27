@@ -7,7 +7,7 @@ matches() {
 }
 matches "$CONTAINER_REGISTRY" '^[a-z0-9][a-z0-9.-]*(:[0-9]+)?$'
 matches "$CONTAINER_REPOSITORY" '^[a-z0-9][a-z0-9._/-]*$'
-matches "$IMAGE_TAG" '^[a-f0-9]{40}-[0-9]+$'
+matches "$IMAGE_TAG" '^[a-f0-9]{40}-[1-9][0-9]*-[1-9][0-9]*$'
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 export DOCKER_CONFIG=$temp

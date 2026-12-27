@@ -1,5 +1,5 @@
 #!/bin/sh
-# The single Jenkins executor shares its Docker daemon with production.
+# Optional manual cleanup for a dedicated build host, including legacy Jenkins tags.
 set -eu
 : "${CONTAINER_REGISTRY:?}" "${CONTAINER_REPOSITORY:?}"
 repo="$CONTAINER_REGISTRY/$CONTAINER_REPOSITORY"
@@ -20,7 +20,7 @@ while read -r name tag id; do
     docs-hunter-ci-app|docs-hunter-ci-codex|"$repo-app"|"$repo-codex") ;;
     *) continue ;;
   esac
-  printf '%s\n' "$tag" | grep -Eq '^[a-f0-9]{40}-[0-9]+$' || continue
+  printf '%s\n' "$tag" | grep -Eq '^[a-f0-9]{40}-[0-9]+(-[0-9]+)?$' || continue
   if printf '%s\n' "$used" | grep -Fxq "$id"; then continue; fi
   docker image rm "$name:$tag" </dev/null || status=1
 done <<EOF

@@ -8,7 +8,8 @@ fi
 # A plain Pipeline checks out a detached HEAD. Compare with the fetched main.
 main=$(git rev-parse --verify refs/remotes/origin/main)
 [[ $(git rev-parse HEAD) == "$main" ]] || { echo 'Expected origin/main' >&2; exit 1; }
-grep -Fxq "# $main-${BUILD_NUMBER:?}" deploy/images.env
+[[ ${CI_RUN_ID:?} =~ ^[1-9][0-9]*$ ]]
+grep -Exq "# $main-$CI_RUN_ID-[1-9][0-9]*" deploy/images.env
 
 # Keep secrets out of argv and the tar archive.
 umask 077

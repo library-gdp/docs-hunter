@@ -81,7 +81,9 @@ echo smoke >> "$RELEASE_ROOT/log"
 TIMEOUT
 chmod +x docker timeout
 export REGISTRY_USER=test REGISTRY_PASSWORD=test CONTAINER_REGISTRY=example.org:5000 CONTAINER_REPOSITORY=org/docs
-export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-1
+export IMAGE_PREFIX=ci CI_RUN_ID=321
+export IMAGE_TAG=1234567890123456789012345678901234567890-$CI_RUN_ID-2
+if IMAGE_TAG=latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
@@ -95,7 +97,7 @@ grep -Fxq "APP_IMAGE=example.org:5000/org/docs-app@sha256:$(printf '%064d' 0)" d
 grep -Fxq "push example.org:5000/org/docs-app:$IMAGE_TAG" host/log
 [[ $(grep -c '@sha256:' deploy/images.env) == 2 ]]
 grep -Fxq "CODEX_IMAGE=example.org:5000/org/docs-codex@sha256:$(printf '%064d' 0)" deploy/images.env
-# Folder Properties supply the repository prefix for both images.
+# Actions variables supply the repository prefix for both images.
 : > host/log
 CONTAINER_REGISTRY=docker.io CONTAINER_REPOSITORY=org/docs-hunter sh deploy/publish.sh
 grep -Fxq "login docker.io -u test --password-stdin" host/log
@@ -106,7 +108,7 @@ for image in app codex; do
   grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
 done
 # Clean up past and partial builds without touching production or manual tags.
-old=${IMAGE_TAG%-*}-0
+old=${IMAGE_TAG%%-*}-0
 cat > host/images <<EOF
 docs-hunter-ci-app $old sha256:old
 org/docs-hunter-app $old sha256:old
@@ -179,8 +181,8 @@ FAIL=smoke reject
 # Exercise the actual remote command with a local SSH stand-in.
 cat > git <<'GIT'
 #!/usr/bin/env bash
-if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%-*}}"
-else echo "${IMAGE_TAG%-*}"; fi
+if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%%-*}}"
+else echo "${IMAGE_TAG%%-*}"; fi
 GIT
 cat > ssh <<'SSH'
 #!/usr/bin/env bash
@@ -194,7 +196,58 @@ TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
 SSH
 chmod +x git ssh
 mkdir host/tmp
-export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts BUILD_NUMBER=1
+# Exercise the CI handoff with a real ZIP and simulated GitHub API.
+python3 -m zipfile -c release.zip deploy/images.env deploy/compose.yaml
+mv deploy/images.env expected.env
+cat > actions.mjs <<'MOCK'
+import { readFileSync } from 'node:fs'
+import { hash } from 'node:crypto'
+import assert from 'node:assert/strict'
+const repository = 'library-gdp/docs-hunter'
+const base = 'https://api.github.com/repos/' + repository + '/actions/'
+const zip = readFileSync('release.zip')
+const fail = process.env.FAIL
+global.fetch = async (url, init) => {
+  assert.equal(init.headers.Authorization, 'Bearer test')
+  if (url === base + 'runs/321') return Response.json({
+    event: 'workflow_dispatch', path: fail === 'workflow' ? 'other.yml' : '.github/workflows/ci.yml',
+    status: 'completed', conclusion: fail === 'failed' ? 'failure' : 'success',
+    head_repository: { full_name: repository }, head_branch: fail === 'branch' ? 'dev' : 'main',
+    head_sha: process.env.IMAGE_TAG.split('-')[0], run_attempt: 2,
+  })
+  if (url === base + 'runs/321/artifacts?name=release-2') return Response.json({ artifacts: [{
+    name: fail === 'attempt' ? 'release-1' : 'release-2', id: 45, expired: fail === 'expired',
+    digest: fail === 'digest' ? 'bad' : 'sha256:' + hash('sha256', zip),
+  }] })
+  assert.equal(url, base + 'artifacts/45/zip')
+  return new Response(zip)
+}
+MOCK
+fetch_release() {
+  ACTIONS_TOKEN=test node --import ./actions.mjs deploy/fetch-release.mjs
+}
+for failure in workflow failed branch attempt expired digest; do
+  if FAIL=$failure fetch_release 2>error; then exit 1; fi
+done
+if TEST_HEAD=other fetch_release 2>error; then exit 1; fi
+if CI_RUN_ID=abc fetch_release 2>error; then exit 1; fi
+cp deploy/compose.yaml expected.yaml
+echo '# mismatch' >> deploy/compose.yaml
+if fetch_release 2>error; then exit 1; fi
+mv expected.yaml deploy/compose.yaml
+mkdir invalid
+mv release.zip valid.zip
+for change in '1s/-2$/-1/' 's/@sha256:.*/:latest/' 's|/docs-hunter-codex|/other-codex|'; do
+  sed "$change" expected.env > invalid/images.env
+  python3 -m zipfile -c release.zip invalid/images.env deploy/compose.yaml
+  if fetch_release 2>error; then exit 1; fi
+  grep -q 'Invalid image digests or CI tag' error
+done
+mv valid.zip release.zip
+[[ ! -e deploy/images.env ]]
+fetch_release
+cmp deploy/images.env expected.env
+export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts
 : > host/log
 export POSTGRES_HOST=postgres.example POSTGRES_PORT=22574 POSTGRES_DB='docs test'
 export BOOTSTRAP=false SMOKE_TEST=true CODEX_HOME=/srv/login CODEX_UID=1201 CODEX_GID=1202
@@ -221,7 +274,7 @@ done
 if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
-if BUILD_NUMBER=2 bash deploy/production.sh; then exit 1; fi
+if CI_RUN_ID=2 bash deploy/production.sh; then exit 1; fi
 [[ ! -s host/log ]]
 if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
 grep -q 'Restoring ' output
