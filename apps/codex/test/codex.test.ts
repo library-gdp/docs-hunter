@@ -116,7 +116,9 @@ it.runIf(process.platform === "linux")(
         expect(request).toContain("Render every assigned document");
         expect(request).toContain("render/SKILL.md");
         expect(request).toContain("Preserve the source language");
-        expect(request).toContain("Optional static HTML quality reviewer");
+        expect(request).toContain("Optional script-free HTML quality reviewer");
+        expect(request).toContain("show-modal");
+        expect(request).toContain("data-note");
         expect(request).toContain("mcp__documents");
         expect(request).not.toMatch(/private-test-url|private-ref|hunter-fake-key/);
       } finally {

@@ -1,7 +1,8 @@
 import { Tokenizer, type TokenHandler, parseFragment, serialize } from "parse5";
+import { checkAttributes, prepareInteractions } from "./interactive";
 
 const tags = new Set(
-  "h1 h2 h3 h4 h5 h6 p br hr ul ol li dl dt dd strong em b i s kbd samp sub sup blockquote pre code table caption thead tbody tfoot tr th td section div span".split(
+  "h1 h2 h3 h4 h5 h6 p br hr ul ol li dl dt dd strong em b i s kbd samp sub sup blockquote pre code table caption thead tbody tfoot tr th td section div span details summary button dialog".split(
     " ",
   ),
 );
@@ -13,7 +14,8 @@ export function validateHtml(html: string): string | null {
     throw new Error("UNSAFE_HTML");
   };
   const tag: TokenHandler["onStartTag"] = (token) => {
-    if (!tags.has(token.tagName) || token.attrs.length) reject();
+    if (!tags.has(token.tagName)) reject();
+    checkAttributes(token.tagName, token.attrs);
   };
   try {
     const ignore = () => {};
@@ -33,7 +35,7 @@ export function validateHtml(html: string): string | null {
     ).write(html, true);
     const fragment = parseFragment(html, { onParseError: reject });
     if (!fragment.childNodes.some((node) => "tagName" in node)) return null;
-    return serialize(fragment);
+    return prepareInteractions(fragment.childNodes) + serialize(fragment);
   } catch {
     return null;
   }

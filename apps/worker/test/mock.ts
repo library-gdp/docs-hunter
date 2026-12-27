@@ -8,6 +8,19 @@ await serve(
       async open() {
         return {
           async runTurn(_instructions, _prompt, { content }, { signal }) {
+            if (content === "INTERACTIVE_HTML")
+              return {
+                html: `<button commandfor="build" command="show-modal">build.sh</button>
+<dialog id="build" aria-label="build.sh">
+  <button commandfor="build" command="close">닫기</button>
+  <pre><code><span data-note="셸 선택">#!/bin/sh</span>
+<span data-note="오류 발생 시 중단">set -e</span>
+<span data-note="태그 출력">  echo '&lt;script&gt;'</span>
+</code></pre></dialog>
+<button popovertarget="info">설명</button><div id="info" popover>빌드 정보</div>
+<div class="tabs"><details name="steps" open><summary>빌드</summary><p>빌드 단계</p></details>
+<details name="steps"><summary>검증</summary><p>검증 단계</p></details></div>` + "<p>본문</p>".repeat(100),
+              };
             if (content === "UNSAFE_HTML")
               return { html: '<p onclick="alert()">unsafe</p>' };
             if (content === "PROVIDER_REJECTED")
