@@ -10,7 +10,9 @@ const source = {
   title: 'MCP 도구 설계 가이드',
   format: 'markdown',
   source: { path: 'docs/api.md', revision: 'a91cdb2' },
-  content: '검증 실패 3/12\n    npm run verify\n<script>window.executed=true</script>',
+  content:
+    '검증 실패 3/12\n    npm run verify\n<script>window.executed=true</script>' +
+    '\n긴 문서의 본문입니다. 줄바꿈에 따라 높이가 달라집니다.'.repeat(50),
   renderPrompt: '표로 정리해 줘.',
 }
 const workflow = {
@@ -60,7 +62,10 @@ test('MCP 접수부터 게시, 탐색, 접근 제어와 연결 해제까지', as
     return receipt
   })
 
-  const frame = page.frameLocator('iframe[sandbox=""]').locator('pre')
+  const frame = page.frameLocator('iframe[sandbox="allow-same-origin"]').locator('pre')
+  const expectFullHeight = () =>
+    expect.poll(() => frame.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0)
+
   await test.step('원문을 확인한 뒤 워커를 시작하면 열린 화면에 완료본이 표시된다', async () => {
     await webLogin(page, first.url)
     await expect(page.locator('article h2')).toHaveText('대기 중')
@@ -71,6 +76,15 @@ test('MCP 접수부터 게시, 탐색, 접근 제어와 연결 해제까지', as
     startWorker()
     await expect(frame).toHaveJSProperty('textContent', source.content, { timeout: 45_000 })
     await expect(page.frameLocator('iframe').locator('script')).toHaveCount(0)
+  })
+
+  await test.step('본문 위에서 스크롤하면 제목도 이동하고 상단 경로는 고정된다', async () => {
+    await expectFullHeight()
+    await frame.hover({ position: { x: 20, y: 20 } })
+    await expect(page.locator('article h1')).toBeInViewport()
+    await page.mouse.wheel(0, 400)
+    await expect(page.locator('article h1')).not.toBeInViewport()
+    await expect(page.locator('#crumb')).toBeInViewport()
   })
 
   const sdk = await connect(headers)
@@ -162,6 +176,7 @@ test('MCP 접수부터 게시, 탐색, 접근 제어와 연결 해제까지', as
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(first.url)
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('article')).toBeVisible()
+    await expectFullHeight()
     await expect(page.locator('#list')).toBeHidden()
     await page.keyboard.press('/')
     await expect(page.locator('#search')).toBeFocused()
