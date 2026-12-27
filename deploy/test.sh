@@ -55,21 +55,9 @@ case "$1" in
     printf 'tag: digest: sha256:%064d size: 42\n' 0
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
-  run)
-    case "$*" in
-      *"pg_dump --version") ;;
-      *"pg_dump --no-password"*)
-        for value in postgres.example 22574 'docs test' 'test@user' 'p@ss:/$#%'; do
-          IFS= read -r -d '' actual && [[ $actual == "$value" ]] || exit 1
-        done
-        [[ ${FAIL:-} != dump ]] || exit 1
-        echo mock-archive ;;
-      *"pg_restore "*) grep -qx mock-archive && [[ ${FAIL:-} != archive ]] ;;
-      *) exit 1 ;;
-    esac ;;
   compose)
     case "$*" in
-      *"volume-check.mjs preflight") [[ ${FAIL:-} != busy ]] || exit 1; echo 1024 ;;
+      *"volume-check.mjs preflight") [[ ${FAIL:-} != busy ]] || exit 1 ;;
       *"volume-check.mjs before") [[ ${FAIL:-} != before ]] || exit 1; printf '%064d\n' 1 ;;
       *"volume-check.mjs after")
         if [[ ${FAIL:-} == corrupt ]]; then printf '%064d\n' 2; else printf '%064d\n' 1; fi ;;
@@ -323,12 +311,10 @@ grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
     FAIL=$failure migration_rejected
     if grep -Eq ' stop$|pnpm migrate' host/log; then exit 1; fi
   done
-  for failure in dump archive before; do
-    FAIL=$failure migration_rejected
-    grep -q ' stop$' host/log
-    grep -Fq "Restoring $previous" output
-    if grep -q 'pnpm migrate' host/log; then exit 1; fi
-  done
+  FAIL=before migration_rejected
+  grep -q ' stop$' host/log
+  grep -Fq "Restoring $previous" output
+  if grep -q 'pnpm migrate' host/log; then exit 1; fi
   for failure in migrate corrupt health smoke; do
     FAIL=$failure migration_rejected
     grep -q 'Keep traffic blocked' output
@@ -342,7 +328,7 @@ grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
   : > host/log
   bash deploy/production.sh >output 2>&1
   next=$(readlink host/current)
-  [[ $next != "$previous" && $(stat -c %a "host/backups/${next##*/}.dump") == 600 ]]
+  [[ $next != "$previous" && ! -e host/backups ]]
   diff -u - <(awk '/volume-check.mjs| stop$|pnpm migrate|^smoke$/ {print $NF}' host/log) <<EOF
 preflight
 stop

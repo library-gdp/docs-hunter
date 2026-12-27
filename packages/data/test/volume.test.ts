@@ -43,7 +43,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('checks the original DB bodies against
       SELECT id,2,'codex',now() FROM jobs LIMIT 1`)
     await expect(check('before')).rejects.toThrow(/pending cleanup/)
     await db.query('UPDATE render_attempts SET cleanup_at=NULL')
-    expect(Number(await check('preflight'))).toBeGreaterThan(0)
+    await expect(check('preflight')).resolves.toBe('')
     const before = await check('before')
     await migrate()
     expect(await check('after')).toBe(before)

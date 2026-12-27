@@ -1,4 +1,4 @@
-// One-time Jenkins cutover. Only a size or a fingerprint goes to stdout.
+// One-time Jenkins cutover. Keep stdout reserved for the before/after fingerprints.
 import { createHash } from 'node:crypto'
 import { access, constants, statfs } from 'node:fs/promises'
 import pg from 'pg'
@@ -10,8 +10,7 @@ await db.connect()
 try {
   if (phase === 'preflight' || phase === 'before') {
     const { rows: [state] } = await db.query(`
-      SELECT pg_database_size(current_database()) AS db_bytes,
-        EXISTS (SELECT FROM jobs WHERE status IN ('queued', 'rendering')) OR
+      SELECT EXISTS (SELECT FROM jobs WHERE status IN ('queued', 'rendering')) OR
         EXISTS (SELECT FROM render_attempts WHERE cleanup_at IS NOT NULL) AS busy,
         EXISTS (SELECT FROM data_migrations WHERE name='1798156800000_documents') AND
         EXISTS (SELECT FROM worker_migrations WHERE name='1798156800001_worker') AS initialized,
@@ -30,7 +29,6 @@ try {
     if (disk.bavail * disk.bsize < BigInt(size.bytes) + files * disk.bsize ||
         (disk.files > 0n && disk.ffree < files)) throw Error('Insufficient document volume space')
     console.error(`Volume migration: ${size.versions} versions, ${size.rendered} HTML, ${size.bytes} bytes`)
-    if (phase === 'preflight') console.log(state.db_bytes)
   } else if (phase === 'after') {
     const { rows: [state] } = await db.query(`
       SELECT EXISTS (SELECT FROM data_migrations WHERE name='1798156800002_volume')
