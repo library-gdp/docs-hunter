@@ -7,6 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { Pool } from 'pg'
 import { expect, it, vi } from 'vitest'
 import { createMcp } from './app'
+import project from '../../../package.json' with { type: 'json' }
 
 const cfg = {
   web: 'https://docs.example', issuer: 'https://docs.example',
@@ -51,6 +52,7 @@ it('serves an SDK client over HTTP and extends only successful authenticated req
       requestInit: { headers: { Authorization: 'Bearer test' } },
     }))
     expect(verify).toHaveBeenCalledWith('Bearer test', 'mcp')
+    expect(client.getServerVersion()).toMatchObject({ name: 'docs-hunter', version: project.version })
     expect(client.getServerCapabilities()).toMatchObject({ tools: {}, prompts: {}, resources: {} })
     await client.ping()
     expect(touch).toHaveBeenCalledTimes(1)

@@ -8,7 +8,7 @@
 
 ## 제공 기능
 
-초기화 응답에 `tools`, `resources`, `prompts` 기능을 선언한다. 아래 목록은 전체 설계 범위다. 클라이언트는 연결된 서버가 반환한 목록에서 사용할 항목을 확인한다.
+초기화 응답의 `serverInfo.version`은 [프로젝트 버전](jenkins-pipeline.md#prepare와-verify)이다. 초기화 응답에 `tools`, `resources`, `prompts` 기능을 선언한다. 아래 목록은 전체 설계 범위다. 클라이언트는 연결된 서버가 반환한 목록에서 사용할 항목을 확인한다.
 
 ### 도구 (Tools)
 

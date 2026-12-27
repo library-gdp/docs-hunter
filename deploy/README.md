@@ -6,7 +6,7 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 
 ## GitHub Actions 준비
 
-1. Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` 저장소를 준비한다. 두 저장소 모두 `latest`는 덮어쓰기를 허용하고 실행별 태그는 변경되지 않도록 보호한다. 복구에 필요한 다이제스트를 보존한다. 기본 러너는 Linux amd64 이미지를 빌드하므로 운영 호스트 아키텍처를 확인한다.
+1. Docker Hub에 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex` 저장소를 준비한다. 두 저장소 모두 `latest`는 덮어쓰기를 허용하고 버전 태그는 변경되지 않도록 보호한다. 복구에 필요한 다이제스트를 보존한다. 기본 러너는 Linux amd64 이미지를 빌드하므로 운영 호스트 아키텍처를 확인한다.
 2. GitHub 저장소 **Settings → Environments**에서 `docker-hub` 환경을 만든다. **Deployment branches and tags**에서 브랜치 `main`만 허용한다. 아래 값을 이 환경의 Variables와 Secrets에 등록한다.
 
 | 구분 | 이름 | 설정값 |
@@ -16,8 +16,14 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 | Secret | `REGISTRY_USER` | Docker Hub 토큰을 발급한 사용자명 |
 | Secret | `REGISTRY_PASSWORD` | 위 두 저장소에 게시 가능한 Docker Hub Personal Access Token (Read & Write) |
 
-3. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택한다. 별도 입력값은 없다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
+3. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전을 입력한다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
 4. 두 이미지의 `latest`가 갱신되면 Jenkins에서 [운영 배포](#운영-배포-절차)를 별도로 시작한다. CI 실행 번호나 산출물을 전달할 필요는 없다.
+
+### 버전 입력과 재시도
+
+- `1.2.3` 또는 `1.2.3-rc.1`처럼 128자 이내의 SemVer를 입력한다. `v` 접두사와 `+빌드정보`는 허용하지 않는다. `latest`는 직접 입력할 수 없다.
+- 두 이미지 모두 입력한 버전으로 게시한 뒤 다이제스트를 확인하고 `latest`를 갱신한다. 사전 출시 버전도 `latest`에 반영되므로 다음 Jenkins 배포 대상이 된다.
+- 버전 태그 덮어쓰기는 레지스트리 정책으로 막는다. 한쪽이라도 이미 게시했다면 새 버전으로 **Run workflow**를 실행한다. **Re-run jobs**는 기존 입력값을 재사용한다.
 
 ## Jenkins 준비
 
@@ -99,7 +105,7 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 [GitHub Actions 준비](#github-actions-준비)를 마친 뒤 현재 `main`에서 CI를 실행한다. **Jenkins → docs-hunter/CD → Build with Parameters**에서 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다.
 
-배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지의 버전 라벨](pull-latest.sh)이 없거나 두 이미지가 서로 다른 빌드에서 왔거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
+배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지 라벨](pull-latest.sh)이 누락되거나 두 이미지의 버전 또는 CI 실행 번호가 다르거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
 
 운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 

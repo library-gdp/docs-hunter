@@ -3,7 +3,7 @@
 set -euo pipefail
 repository=${1:?}
 revision=${2:?}
-version=
+previous=
 images=()
 for image in app codex; do
   repo="$repository-$image"
@@ -14,17 +14,18 @@ for image in app codex; do
     exit 1
   fi
   # Inspect the pulled digest even if the local latest tag has already moved.
-  tag=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$repo@$digest")
-  if [[ ! $tag =~ ^[0-9a-f]{40}-[1-9][0-9]*-[1-9][0-9]*$ || ${tag%%-*} != "$revision" ]]; then
-    echo "Expected a CI image of $revision, got $repo: $tag" >&2
+  labels=$(bash "$(dirname "$0")/image-labels.sh" "$repo@$digest")
+  IFS=: read -r version commit _ <<< "$labels"
+  if [[ $commit != "$revision" ]]; then
+    echo "Expected a CI image of $revision, got $repo: $labels" >&2
     exit 1
   fi
-  if [[ -n $version && $version != "$tag" ]]; then
-    echo "Mismatched latest images: app=$version codex=$tag" >&2
+  if [[ -n $previous && $previous != "$labels" ]]; then
+    echo "Mismatched latest images: app=$previous codex=$labels" >&2
     exit 1
   fi
-  version=$tag
+  previous=$labels
   images+=("$repo@$digest")
-  echo "$repo@$digest ($tag)" >&2
+  echo "$repo@$digest ($labels)" >&2
 done
 printf '# %s\nAPP_IMAGE=%s\nCODEX_IMAGE=%s\n' "$version" "${images[@]}"

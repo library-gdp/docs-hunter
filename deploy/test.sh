@@ -38,13 +38,17 @@ case "$1" in
   image)
     case "$2" in
       inspect)
-        [[ $4 == *org.opencontainers.image.version* && $5 == *@sha256:* ]] || exit 1
+        [[ $4 == *org.opencontainers.image.version*org.opencontainers.image.revision*io.github.library-gdp.docs-hunter.build* ]] || exit 1
+        [[ $5 == *@sha256:* || $5 == sha256:partial ]] || exit 1
+        tag=$IMAGE_TAG revision=$IMAGE_REVISION build=$IMAGE_BUILD
         case "${FAIL:-}" in
-          stale) echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-321-2" ;;
-          missing) echo '<no value>' ;;
-          mixed) if [[ $5 == *-codex@* ]]; then echo "${IMAGE_TAG%-*}-3"; else echo "$IMAGE_TAG"; fi ;;
-          *) echo "$IMAGE_TAG" ;;
-        esac ;;
+          stale) revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+          missing) build= ;;
+          invalid) tag=latest ;;
+          different) if [[ $5 == *-codex@* ]]; then tag=1.2.4; fi ;;
+          mixed) if [[ $5 == *-codex@* ]]; then build=321-3; fi ;;
+        esac
+        echo "$tag:$revision:$build" ;;
       ls) cat "$RELEASE_ROOT/images" ;;
       rm) [[ ${FAIL:-} != rm || $3 != docs-hunter-ci-app:* ]] ;;
       *) exit 1 ;;
@@ -52,7 +56,7 @@ case "$1" in
   push)
     if [[ ${FAIL:-} == codex && $2 == *-codex:"$IMAGE_TAG" ]]; then exit 1; fi
     if [[ ${FAIL:-} == latest && $2 == *:latest ]]; then exit 1; fi
-    printf 'tag: digest: sha256:%064d size: 42\n' 0
+    if [[ ${FAIL:-} != no_digest || $2 != *-codex:* ]]; then printf 'tag: digest: sha256:%064d size: 42\n' 0; fi
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
   compose)
@@ -106,19 +110,36 @@ echo smoke >> "$RELEASE_ROOT/log"
 TIMEOUT
 chmod +x docker timeout
 export REGISTRY_USER=test REGISTRY_PASSWORD=test CONTAINER_REGISTRY=example.org:5000 CONTAINER_REPOSITORY=org/docs
-export IMAGE_PREFIX=ci IMAGE_TAG=1234567890123456789012345678901234567890-321-2
-if IMAGE_TAG=latest sh deploy/publish.sh; then exit 1; fi
+export IMAGE_PREFIX=ci IMAGE_TAG=1.2.3-rc.1 IMAGE_REVISION=1234567890123456789012345678901234567890 IMAGE_BUILD=321-2
+(
+  # Keep version stamping away from the real manifests linked into this test.
+  mkdir -p project/{apps/web,packages/data}
+  cd project
+  for file in package.json apps/web/package.json packages/data/package.json; do
+    echo '{"name":"fixture","private":true}' > "$file"
+  done
+  node ../deploy/version.mjs 1.2.3 --set
+  node -e 'for (const file of ["package.json","apps/web/package.json","packages/data/package.json"]) {
+    const manifest = require("./" + file)
+    if (manifest.version !== "1.2.3" || !manifest.private) process.exit(1)
+  }'
+)
+for invalid in latest v1.2.3 01.2.3 1.2 1.2.3-01 1.2.3-rc..1 1.2.3+meta $'1.2.3\nother' "1.2.3-a$(printf '%0122d' 1)"; do
+  if IMAGE_TAG="$invalid" sh deploy/publish.sh; then exit 1; fi
+done
 if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:latest sh deploy/publish.sh; then exit 1; fi
 if CONTAINER_REGISTRY=$'example.org\nother.org' sh deploy/publish.sh; then exit 1; fi
 [[ ! -e host/log ]]
 if FAIL=push sh deploy/publish.sh; then exit 1; fi
 if FAIL=codex sh deploy/publish.sh; then exit 1; fi
+if FAIL=no_digest sh deploy/publish.sh; then exit 1; fi
 if grep -q ':latest' host/log; then exit 1; fi
 if FAIL=latest sh deploy/publish.sh; then exit 1; fi
 [[ ! -e deploy/images.env ]]
 : > host/log
 sh deploy/publish.sh
+[[ $(head -1 deploy/images.env) == "# $IMAGE_TAG" ]]
 grep -Fxq "login example.org:5000 -u test --password-stdin" host/log
 grep -Fxq "APP_IMAGE=example.org:5000/org/docs-app@sha256:$(printf '%064d' 0)" deploy/images.env
 grep -Fxq "push example.org:5000/org/docs-app:$IMAGE_TAG" host/log
@@ -137,11 +158,13 @@ for image in app codex; do
   grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
 done
 # Clean up past and partial builds without touching production or manual tags.
-old=${IMAGE_TAG%%-*}-0
+old=$IMAGE_REVISION-0
 cat > host/images <<EOF
 docs-hunter-ci-app $old sha256:old
 org/docs-hunter-app $old sha256:old
 docs-hunter-ci-codex $IMAGE_TAG sha256:partial
+org/docs-hunter-codex latest sha256:partial
+docs-hunter-ci-app 1.2.0 sha256:manual
 org/docs-hunter-codex $old sha256:active
 docs-hunter-ci-codex $old sha256:active
 docs-hunter-ci-app local sha256:manual
@@ -210,8 +233,8 @@ FAIL=smoke reject
 # Exercise the actual remote command with a local SSH stand-in.
 cat > git <<'GIT'
 #!/usr/bin/env bash
-if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-${IMAGE_TAG%%-*}}"
-else echo "${IMAGE_TAG%%-*}"; fi
+if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-$IMAGE_REVISION}"
+else echo "$IMAGE_REVISION"; fi
 GIT
 cat > ssh <<'SSH'
 #!/usr/bin/env bash
@@ -259,7 +282,7 @@ if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:tag bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REGISTRY=https://example.org bash deploy/production.sh; then exit 1; fi
 [[ ! -s host/log ]]
-for failure in pull digest missing stale mixed; do
+for failure in pull digest missing invalid stale different mixed; do
   : > host/log
   if FAIL=$failure bash deploy/production.sh >output 2>&1; then exit 1; fi
   [[ $(readlink host/current) == "$previous" ]]

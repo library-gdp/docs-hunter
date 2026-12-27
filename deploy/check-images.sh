@@ -4,6 +4,18 @@ set -eu
 cd "$(dirname "$0")/.."
 prefix=${IMAGE_PREFIX:-docs-hunter}
 tag=${IMAGE_TAG:-local}
+if [ -n "${IMAGE_BUILD:-}" ]; then
+  for image in app codex; do
+    labels=$(bash deploy/image-labels.sh "$prefix-$image:$tag")
+    [ "$labels" = "$tag:$IMAGE_REVISION:$IMAGE_BUILD" ] || { echo "Unexpected $image labels: $labels" >&2; exit 1; }
+    docker run --rm --network none --user node -e IMAGE_TAG "$prefix-$image:$tag" node -e '
+      const assert = require("node:assert/strict")
+      for (const file of require("node:fs").globSync(["/srv/package.json", "/srv/{apps,packages}/*/package.json"])) {
+        assert.equal(require(file).version, process.env.IMAGE_TAG, file)
+      }
+    '
+  done
+fi
 docker run --rm --network none --user node "$prefix-app:$tag" sh -ec '
   test ! -e /usr/local/bin/codex
   test ! -d /var/lib/codex

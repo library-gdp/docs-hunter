@@ -8,6 +8,7 @@ import { expect, it, vi } from "vitest";
 import { DocumentService, provisionProject } from "@hunter/data";
 import { Queue } from "../../worker/src/queue";
 import { writeSession } from "../src/codex";
+import manifest from "../../../package.json" with { type: "json" };
 
 it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the bundled MCP in isolation", async () => {
   const schema = "batch_" + crypto.randomUUID().replaceAll("-", "");
@@ -45,6 +46,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
           args: ["--import", "tsx", "mcp/documents.ts"],
           env: { HUNTER_SESSION: writeSession(home, batch) },
         }));
+        expect(client.getServerVersion()).toMatchObject({ name: "documents", version: manifest.version });
         const read = await client.callTool({ name: "read_document", arguments: { index: 0 } });
         expect(JSON.stringify(read.content)).toContain("raw-");
         const finish = (index: number, html: string) =>

@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { readDocument, reference } from "@hunter/data/files";
 import { currentAttempt, publish, renderRequest, type ActiveDocument } from "@hunter/renderer";
+import project from "../../../../package.json" with { type: "json" };
 
 if (!process.env.HUNTER_SESSION) throw Error("HUNTER_SESSION required");
 const manifest = JSON.parse(await readFile(process.env.HUNTER_SESSION, "utf8"));
@@ -12,7 +13,7 @@ const batch = renderRequest.parse(manifest.batch);
 process.env.DOCUMENT_ROOT = manifest.root;
 const db = new Pool({ connectionString: manifest.url, max: 1, statement_timeout: 5000,
   connectionTimeoutMillis: 5000, allowExitOnIdle: true });
-const server = new McpServer({ name: "documents", version: "1.0.0" });
+const server = new McpServer({ name: "documents", version: project.version });
 const index = z.number().int().min(0).max(batch.documents.length - 1);
 const response = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
