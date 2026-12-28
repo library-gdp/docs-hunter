@@ -75,9 +75,12 @@ CI는 프로젝트와 MCP 서버에 같은 버전을 적용한다. [검증과 �
 | `1.2.3-rc.1` | 차단 | `1.2.3-rc.1`, `latest` |
 | `1.2.44-SNAPSHOT` | 허용 | `1.2.44-SNAPSHOT` |
 
-[Jenkins](deploy/README.md#jenkins-준비)에서 [운영 배포](deploy/README.md#운영-배포-절차)를 실행하면 운영 호스트가 두 이미지의 `latest`를 내려받는다.
-두 이미지가 현재 `main`의 같은 CI 빌드인지 확인하고 해당 다이제스트로 서비스를 갱신한다.
-운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
+[Jenkins](deploy/README.md#jenkins-준비)는 매분 SSH로 운영 호스트에서 Docker Hub의 두 `latest` 다이제스트를 조회한다.
+`/srv/docs-hunter/current/images.env`와 비교해 둘 다 바뀌면 체크아웃한 `origin/main`의 같은 CI 실행과 시도에서 만든 일반 버전인지 검증하고 해당 다이제스트로 [자동 배포](deploy/README.md#운영-배포-절차)한다.
+산출물 업로드가 실패해도 이미지 게시와 검증이 끝나면 배포할 수 있다.
+최초 설치, 문서 볼륨 이관, 선택적 스모크는 운영자가 직접 실행한다.
+같은 이미지로 재배포하거나 자동 배포를 잠시 멈추려면 [운영 절차](deploy/README.md#자동-배포-중지와-수동-재배포)를 따른다.
+
 Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
 보존하고 `X-Forwarded-Proto`를 `https`로 설정한다.
