@@ -54,5 +54,5 @@
 1. **검증** — [수동 GitHub Actions 워크플로](jenkins-pipeline.md)가 Ubuntu 러너에서 잠금 파일로 의존성을 설치하고 타입 검사, 단위 테스트, PostgreSQL 통합 테스트를 실행한다. 실제 공급자 검증은 자격 증명이 있는 별도 환경에서 수행한다.
 2. **빌드와 통합 테스트** — OAuth를 제공하는 Next.js, MCP 서버, 워커를 포함한 앱 이미지와 Codex 이미지를 빌드한다. 임시 Compose 환경에서 마이그레이션을 적용하고 모의 공급자로 Playwright 수용 테스트를 실행한다.
 3. **이미지 게시** — [GitHub Actions](../deploy/README.md#github-actions-준비)가 `main`에서 테스트를 통과하면 Docker Hub의 `<namespace>/docs-hunter-app`과 `<namespace>/docs-hunter-codex`에 게시하고 각 이미지의 다이제스트를 기록한다.
-4. **운영 배포** — Jenkins가 SSH로 연결한 운영 호스트에서 두 이미지의 `latest`를 내려받아 같은 `main` 빌드인지 검증한다. DB 마이그레이션을 한 번 실행한 뒤 성공하면 서비스를 갱신한다. PostgreSQL은 앱 배포와 독립적으로 관리한다.
+4. **운영 배포** — 일반 버전의 CI가 성공하면 [GitHub 웹훅](../deploy/README.md#github-웹훅으로-자동-배포)으로 Jenkins를 실행한다. 운영 호스트에서 두 이미지의 `latest`가 같은 `main` 빌드이고 웹훅을 보낸 CI 실행과 일치하는지 검증한다. 새 릴리스면 DB 마이그레이션을 한 번 실행한 뒤 서비스를 갱신한다. PostgreSQL은 앱 배포와 독립적으로 관리한다.
 5. **배포 확인과 복구** — 서비스 상태를 확인하고 일반 배포에서 스모크를 선택하면 테스트 문서의 접수·렌더링·열람까지 확인한다. 실패하면 배포를 실패로 기록하고 DB 스키마와 호환되는 이전 이미지로 복구한다. 호환되지 않는 변경은 배포 전에 별도 데이터 복구 절차를 마련한다.

@@ -6,6 +6,11 @@ database_url=
 smoke_file=smoke.env
 if [[ ${1:-} == --jenkins ]]; then
   smoke_file=$PWD/smoke.env
+  ci_release=${5:-}
+  if [[ -n $ci_release && ${RECOVERY:?}:$2 != compatible:false ]]; then
+    echo 'Automatic deployment only supports a normal release without smoke tests' >&2
+    exit 1
+  fi
   IFS= read -r database_url
   IFS= read -r payload
   [[ $database_url == postgresql://?* ]]
@@ -50,10 +55,19 @@ case ${RECOVERY:?} in
   *) echo 'Schema compatibility unverified. Stop for manual recovery planning.' >&2; exit 1 ;;
 esac
 
+if [[ ${1:-} == --jenkins ]]; then
+  images=$(bash "$OLDPWD/deploy/pull-latest.sh" "$3" "$4" "$ci_release")
+  # Check under the deployment lock, before allocating a release or running migrations.
+  if [[ -n $ci_release && $images == "$(< "$previous/images.env")" ]]; then
+    echo 'Already running this release. Skipping automatic deployment.'
+    exit 0
+  fi
+fi
+
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/deploy/{compose.yaml,smoke.mjs} "$candidate/"
 if [[ ${1:-} == --jenkins ]]; then
-  bash "$OLDPWD/deploy/pull-latest.sh" "$3" "$4" > "$candidate/images.env"
+  printf '%s\n' "$images" > "$candidate/images.env"
 else
   cp "$OLDPWD/deploy/images.env" "$candidate/"
 fi

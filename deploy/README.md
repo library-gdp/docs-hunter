@@ -17,8 +17,8 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 | Secret | `REGISTRY_PASSWORD` | 위 두 저장소에 게시 가능한 Docker Hub Personal Access Token (Read & Write) |
 
 3. GitHub Actions의 `GITHUB_TOKEN`이 `contents: write` 권한으로 `main`에 버전 커밋을 푸시할 수 있어야 한다. 저장소 정책으로 푸시가 거절되면 이미지 게시 전에 중단한다.
-4. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전을 입력한다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
-5. 두 이미지의 `latest`가 갱신되면 Jenkins에서 [운영 배포](#운영-배포-절차)를 별도로 시작한다. CI 실행 번호나 산출물을 전달할 필요는 없다.
+4. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전을 입력한다. push나 PR로 실행되지 않는다. Actions에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
+5. [GitHub 웹훅](#github-웹훅으로-자동-배포)을 연결하면 일반 버전의 CI가 성공할 때 Jenkins가 [운영 배포](#운영-배포-절차)를 시작한다. 연결 전에는 Jenkins에서 직접 실행한다.
 
 ### 버전 입력과 재시도
 
@@ -32,7 +32,7 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 
 ### 1. 플러그인과 Agent 준비
 
-- Controller에 Pipeline, Git, Docker Pipeline, Credentials Binding, Folders와 [Folder Properties Plugin](https://plugins.jenkins.io/folder-properties/)을 설치한다. Folder Properties는 **Expose these properties at build start** 옵션을 지원하는 버전을 사용한다.
+- Controller에 Pipeline, Git, Docker Pipeline, Credentials Binding, Folders, [Folder Properties](https://plugins.jenkins.io/folder-properties/)와 [Generic Webhook Trigger](https://plugins.jenkins.io/generic-webhook-trigger/)를 설치한다. Folder Properties는 **Expose these properties at build start** 옵션을 지원하는 버전을 사용한다. **기존 Jenkins도 변경된 Jenkinsfile을 읽기 전에 Generic Webhook Trigger를 설치한다.** 수동 실행에서도 트리거 선언을 해석한다.
 - 운영 애플리케이션을 실행할 Linux Agent 한 대에만 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
 - 배포 단계의 `node:24.20.0-bookworm` 컨테이너에서 npm 레지스트리에 접근할 수 있어야 한다. Docker 소켓은 컨테이너에 마운트하지 않는다.
 
@@ -99,14 +99,60 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 ### 6. 일반 Pipeline 생성
 
-1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CD`로 입력한 뒤 **Pipeline**을 선택한다. 기존 `docs-hunter/CI` 작업을 전환해도 된다. 자동 실행 트리거는 끈다.
+1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CD`로 입력한 뒤 **Pipeline**을 선택한다. 기존 `docs-hunter/CI` 작업을 전환해도 된다. 웹훅 트리거는 Jenkinsfile에서 등록한다. SCM 폴링과 push 트리거를 별도로 켜지 않는다.
 2. **Pipeline → Definition**을 **Pipeline script from SCM**으로 지정한다. **SCM**은 **Git**, **Repository URL**은 `https://github.com/library-gdp/docs-hunter.git`으로 설정한다. 인증이 필요하면 별도의 Git 읽기 자격 증명을 선택한다.
 3. **Branches to build → Branch Specifier**에는 `*/main` 하나만 두고 **Script Path**를 `Jenkinsfile`로 지정해 저장한다. 이 작업의 SCM 설정에서 빌드 대상을 제한하며 PR이나 브랜치별 작업은 생성하지 않는다.
 4. **Build Now도 운영 배포를 시작한다.** 첫 실행 전 운영 준비를 마치고 실행 권한을 제한한다.
 
+## GitHub 웹훅으로 자동 배포
+
+GitHub 저장소의 [Workflow runs 이벤트](https://docs.github.com/en/webhooks/webhook-events-and-payloads#workflow_run)를 사용한다. GitHub Actions가 Jenkins에 직접 접속하지 않으며 Jenkins 사용자 API 토큰도 필요 없다. Docker Hub 웹훅과 함께 사용하지 않는다.
+
+### 1. Jenkins와 서명 검증
+
+서로 다른 임의의 비밀값 두 개를 준비한다. 예를 들어 각각 `openssl rand -hex 32`로 생성한다. 두 값 모두 Jenkins의 **Secret text**로 등록한다.
+
+| 자격 증명 ID | 등록 위치 | 같은 값을 쓰는 곳 |
+| --- | --- | --- |
+| `docs-hunter-github-hmac` | Jenkins 시스템의 전역 Credentials | GitHub 저장소 웹훅의 **Secret** |
+| `docs-hunter-cd-webhook` | Jenkins의 `docs-hunter` 폴더 | 내부 프록시가 [Generic Webhook Trigger](https://plugins.jenkins.io/generic-webhook-trigger/#plugin-content-token-parameter)에 전달하는 작업 선택용 `token` 헤더 |
+
+1. **Manage Jenkins → System**에서 Generic Webhook Trigger의 **Whitelist**를 활성화한다. Jenkins가 보는 프록시의 송신 IP를 등록한다. 해당 항목에서 HMAC 검증을 켜고 헤더 `X-Hub-Signature-256`, 알고리즘 `HmacSHA256`, 자격 증명 `docs-hunter-github-hmac`을 선택한다. 이 설정은 플러그인을 쓰는 모든 작업에 적용된다. 같은 프록시 IP를 서명 없이 허용하는 항목이 없어야 한다. [GitHub의 서명 검증 방식](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)을 따른다.
+2. 변경된 `main`에서 일반 버전의 CI를 실행하고 [수동 배포](#운영-배포-절차)를 한 번 진행한다. 정상 릴리스가 있고 **CD → Configure**에 Generic Webhook Trigger가 등록됐는지 확인한다. 최초 설치와 [문서 볼륨 이관](#문서-볼륨으로-첫-전환)은 웹훅을 활성화하기 전에 마친다.
+
+### 2. HTTPS 수신 경로
+
+GitHub에서 접근할 수 있는 HTTPS 프록시에 웹훅 전용 POST 경로만 공개한다. Jenkins의 관리 화면과 원래 수신 경로는 외부에서 접근할 수 없게 한다. [서명 검증](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks)을 위해 JSON 본문을 그대로 전달한다. 외부에서 받은 토큰과 쿼리를 전달하지 않는다. 서명 오류 응답에는 요청 헤더가 포함될 수 있으므로 프록시가 403 응답 본문을 교체한다.
+
+다음은 Jenkins가 같은 호스트의 8080 포트에 있을 때 Nginx HTTPS `server` 블록에 넣는 예다. 별도의 접근 제한 파일 `/etc/nginx/private/docs-hunter-token.conf`에는 `proxy_set_header token "<작업 선택용 비밀값>";` 한 줄을 작성한다. 이 파일과 헤더 값을 저장소나 로그에 남기지 않는다.
+
+```nginx
+location = /hooks/docs-hunter {
+    if ($request_method != POST) { return 405; }
+    if ($args != "") { return 400; }
+    proxy_pass_request_headers off;
+    proxy_set_header Content-Type application/json;
+    proxy_set_header X-GitHub-Event $http_x_github_event;
+    proxy_set_header X-Hub-Signature-256 $http_x_hub_signature_256;
+    include /etc/nginx/private/docs-hunter-token.conf;
+    proxy_intercept_errors on;
+    error_page 403 = @docs_hunter_forbidden;
+    proxy_pass http://127.0.0.1:8080/generic-webhook-trigger/invoke;
+}
+location @docs_hunter_forbidden { return 403; }
+```
+
+### 3. GitHub 등록과 확인
+
+1. 서명이 없는 POST가 403으로 거절되고 응답에 내부 토큰이 없는지 확인한다. GitHub 저장소의 **Settings → Webhooks → Add webhook**에서 Payload URL에 `https://<수신 도메인>/hooks/docs-hunter`, Content type에 `application/json`, Secret에 `docs-hunter-github-hmac`의 값을 지정한다. SSL 검증을 유지하고 **Let me select individual events**에서 **Workflow runs**만 선택한 뒤 **Active**로 저장한다.
+2. **Recent Deliveries**에서 `ping`의 2xx 응답을 확인한다. 이때 CD 작업은 시작되지 않는다. 다음 일반 버전의 CI가 성공하면 Jenkins의 빌드 원인에 표시된 버전과 `실행 ID-시도 번호`를 대조한다. 2xx는 수신 결과이며 실제 배포 결과는 Jenkins에서 확인한다.
+3. [Jenkinsfile](../Jenkinsfile)은 `library-gdp/docs-hunter`의 `.github/workflows/ci.yml`을 `main`에서 수동으로 실행해 성공한 경우만 허용한다. 실행 제목 `CI <버전>`에서 버전을 읽고 대문자 `-SNAPSHOT`으로 끝나면 건너뛴다. 워크플로 경로나 `run-name`을 변경할 때 필터와 [버전 검사](production.sh)도 함께 점검한다.
+4. 수신에 실패하면 설정을 수정하고 [Recent Deliveries → Redeliver](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks)로 재전송한다. 자동 요청은 이미 활성화된 릴리스의 마이그레이션과 재시작을 생략한다. 대기 중 `main`이나 이미지가 달라지면 배포 전에 중단한다. 산출물 업로드만 실패한 경우에도 자동 배포는 실행되지 않으므로 두 `latest`와 커밋을 확인하고 수동으로 배포한다.
+5. 수동 전환이나 점검 전에는 웹훅의 **Active**를 해제하고 이미 대기하거나 실행 중인 Jenkins 작업을 확인한다.
+
 ## 운영 배포 절차
 
-[GitHub Actions 준비](#github-actions-준비)를 마친 뒤 현재 `main`에서 CI를 실행한다. **Jenkins → docs-hunter/CD → Build with Parameters**에서 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다.
+[GitHub Actions 준비](#github-actions-준비)를 마친 뒤 현재 `main`에서 CI를 실행한다. 웹훅은 기존 릴리스의 일반 배포만 실행하며 모든 체크박스를 해제한 상태로 동작한다. 수동 배포는 **Jenkins → docs-hunter/CD → Build with Parameters**에서 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다. 설정 변경을 반영하려면 동일한 이미지로도 수동 재배포할 수 있다.
 
 배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지 라벨](pull-latest.sh)이 누락되거나 두 이미지의 버전 또는 CI 실행 번호가 다르거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
 

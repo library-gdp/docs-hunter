@@ -1,6 +1,6 @@
 # GitHub Actions CI와 Jenkins CD 실행 흐름
 
-[GitHub Actions CI](../.github/workflows/ci.yml)는 `main`에서 `workflow_dispatch`로만 실행한다. [Jenkins CD](../Jenkinsfile)는 실행 시점에 운영 호스트에서 두 이미지의 `latest`를 내려받는다. CI에서 Jenkins를 호출하지 않는다. 설정값과 실행 순서는 [운영 가이드](../deploy/README.md)를 따른다.
+[GitHub Actions CI](../.github/workflows/ci.yml)는 `main`에서 `workflow_dispatch`로만 실행한다. 일반 버전의 CI가 성공하면 GitHub 저장소의 [`workflow_run` 웹훅](https://docs.github.com/en/webhooks/webhook-events-and-payloads#workflow_run)으로 [Jenkins CD](../Jenkinsfile)를 시작한다. Actions에 Jenkins 접속 정보나 API 토큰을 전달하지 않는다. 설정값과 실행 순서는 [운영 가이드](../deploy/README.md#github-웹훅으로-자동-배포)를 따른다.
 
 ## GitHub Actions CI
 
@@ -13,7 +13,7 @@
 의존성을 설치하기 전에 [publish.sh](../deploy/publish.sh)의 `--check` 모드에서 Docker Buildx로 앱과 Codex의 버전 태그를 조회한다. 두 태그가 모두 없다고 확인한 경우에만 진행한다. 조회 오류가 나면 중단한다. 대문자 `-SNAPSHOT`으로 끝나는 버전은 Git과 레지스트리의 중복 검사를 생략한다. 같은 스냅샷을 다시 빌드할 때 버전 변경이 없으면 기존 커밋을 사용한다.
 
 1. [package.json](../package.json)의 Node와 pnpm 버전을 사용한다. Corepack으로 pnpm을 활성화하고 `pnpm install --frozen-lockfile`로 의존성을 설치한다. 인수 테스트에 고정된 Playwright 버전에 맞춰 Chromium과 시스템 의존성을 설치한다.
-2. [deploy/test.sh](../deploy/test.sh)가 이미지 게시, `latest` 이미지 검증, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
+2. [deploy/test.sh](../deploy/test.sh)가 이미지 게시, 웹훅과 `latest` 이미지 대조, 중복 배포 방지, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
 3. [deploy/check.sh](../deploy/check.sh)가 [Compose 설정 검사](../deploy/compose-test.mjs)와 타입 검사를 실행한다. 임시 PostgreSQL 17 컨테이너의 접속 주소를 `TEST_DATABASE_URL`로 전달해 `pnpm test`를 실행하고 종료 시 DB 컨테이너를 정리한다.
 
 ### Images
@@ -51,11 +51,17 @@ CI에서는 두 이미지에 포함된 `package.json`의 버전이 입력값과 
 - `images.env`의 첫 줄은 `# <IMAGE_TAG>`이고, `APP_IMAGE`와 `CODEX_IMAGE`는 `저장소@sha256:다이제스트` 형식이다.
 - [compose.yaml](../deploy/compose.yaml)은 같은 커밋에서 이 두 변수를 참조하는 서비스 구성이다.
 
-Jenkins는 GitHub Actions의 실행 상태나 산출물에 의존하지 않는다. 두 태그가 갱신된 뒤 산출물 업로드만 실패해도 새 이미지로 배포할 수 있다. 러너의 로컬 이미지와 작업 공간은 작업 종료 시 폐기된다.
+산출물 업로드까지 성공해야 자동 배포를 시작한다. 두 태그가 갱신된 뒤 업로드만 실패하면 수동 배포할 수 있다. Jenkins는 GitHub Actions 산출물을 내려받지 않는다. 러너의 로컬 이미지와 작업 공간은 작업 종료 시 폐기된다.
 
 ## Jenkins CD
 
 일반 Pipeline은 **Pipeline script from SCM**과 Branch Specifier `*/main`으로 설정한다. `docker-host` 노드에서 체크아웃하고 같은 작업 공간의 `node:24.20.0-bookworm` 컨테이너에서 배포한다. [production-config.mjs](../deploy/production-config.mjs)가 사용하는 YAML 라이브러리를 위해 `@hunter/auth`의 운영 의존성만 잠금 파일 기준으로 설치한다. 설치 스크립트는 실행하지 않는다.
+
+### 웹훅 수신
+
+[Generic Webhook Trigger](https://plugins.jenkins.io/generic-webhook-trigger/)가 GitHub의 서명을 검증하고 [Jenkinsfile](../Jenkinsfile)의 필터를 적용한다. `library-gdp/docs-hunter`의 `.github/workflows/ci.yml`을 `main`에서 `workflow_dispatch`로 실행한 경우만 대상이다. 이벤트가 `workflow_run`, 동작이 `completed`, 결론이 `success`여야 한다. `workflow_run.display_title`은 CI의 `run-name`인 `CI <버전>`을 사용한다. 대문자 `-SNAPSHOT`으로 끝나면 배포 작업을 만들지 않는다.
+
+웹훅으로 시작한 빌드는 `GenericCause`로 구분하고 최초 설치, 문서 이관, 운영 스모크를 허용하지 않는다. `workflow_run.head_sha`는 CI가 버전 커밋을 만들기 전의 SHA일 수 있다. 따라서 버전은 실행 제목에서, 빌드 번호는 `workflow_run.id`와 `workflow_run.run_attempt`에서, 커밋은 Jenkins가 가져온 `origin/main`에서 얻는다. 이 값을 이미지 라벨과 대조하므로 늦게 도착한 알림이 다른 빌드를 배포할 수 없다.
 
 ### Deploy Production
 
@@ -63,11 +69,13 @@ CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실�
 
 [production.sh](../deploy/production.sh)는 체크아웃한 HEAD와 빌드 시 가져온 `origin/main`이 같은지 검사한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
 
-이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 스모크 실행 여부, 접속 문자열, 인증 정보, 레지스트리를 포함한 저장소 접두사와 커밋 SHA를 한 줄씩 전송한 뒤 배포 파일을 전송한다. `BOOTSTRAP=true`이면 `docs-hunter-prod-bootstrap`에서 읽은 사용자 이름과 비밀번호, 초기 프로젝트 이름을 JSON 한 줄로 전송한다. 이 값은 앱 컨테이너의 초기화 명령에 표준 입력으로 전달한다. 일반 배포에서는 `SMOKE_TEST=true`일 때만 `docs-hunter-prod-smoke-token`을 읽어 네 번째 줄로 보낸다. 기본값은 `false`이며 이때는 빈 줄을 보낸다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
+이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 스모크 실행 여부, 접속 문자열, 인증 정보, 레지스트리를 포함한 저장소 접두사, 커밋 SHA와 자동 배포에서 검증할 `버전:커밋:빌드 번호`(수동 실행은 빈 줄)를 한 줄씩 전송한 뒤 배포 파일을 전송한다. `BOOTSTRAP=true`이면 `docs-hunter-prod-bootstrap`에서 읽은 사용자 이름과 비밀번호, 초기 프로젝트 이름을 JSON 한 줄로 전송한다. 이 값은 앱 컨테이너의 초기화 명령에 표준 입력으로 전달한다. 일반 배포에서는 `SMOKE_TEST=true`일 때만 `docs-hunter-prod-smoke-token`을 읽어 네 번째 줄로 보낸다. 기본값은 `false`이며 이때는 빈 줄을 보낸다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
 
 운영 호스트의 임시 디렉터리에 배포 스크립트, Compose 및 생성한 설정을 전송한다. 운영 스모크를 실행할 때만 주소와 프로젝트를 `smoke.env`에 기록하고 임시 디렉터리와 함께 정리한다. `production.env`와 `docs-hunter.yaml`은 릴리스별로 보관해 복구 시 이전 값을 사용한다. 최초 설치는 `BOOTSTRAP`을 선택한 경우에만 허용한다.
 
 [deploy.sh](../deploy/deploy.sh)가 배포 잠금을 획득한 뒤 [pull-latest.sh](../deploy/pull-latest.sh)가 운영 계정으로 `<저장소>-app:latest`와 `<저장소>-codex:latest`를 매번 pull한다. 각 pull 결과의 SHA-256 다이제스트로 이미지를 조회하고 두 이미지의 버전과 빌드 번호가 일치하고 각각의 커밋이 체크아웃한 `main`과 같은지 확인한다. 검증에 성공하면 해당 릴리스의 `images.env`에 두 다이제스트를 고정한다. 이후 `latest`가 바뀌어도 마이그레이션과 기동에는 내려받은 이미지를, 복구에는 이전 릴리스의 이미지를 사용한다.
+
+자동 배포에서는 잠금을 보유한 상태에서 두 이미지의 라벨을 웹훅과 대조한다. 검증한 결과가 `current/images.env`와 같으면 릴리스 디렉터리 생성, 마이그레이션과 서비스 교체를 생략하고 성공한다. 수동으로 실행하면 같은 이미지에도 설정 변경을 반영할 수 있다.
 
 ### 문서 볼륨 전환과 일반 배포
 

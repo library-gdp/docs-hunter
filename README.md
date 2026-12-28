@@ -75,8 +75,9 @@ CI는 프로젝트와 MCP 서버에 같은 버전을 적용한다. [검증과 �
 | `1.2.3-rc.1` | 차단 | `1.2.3-rc.1`, `latest` |
 | `1.2.44-SNAPSHOT` | 허용 | `1.2.44-SNAPSHOT` |
 
-[Jenkins](deploy/README.md#jenkins-준비)에서 [운영 배포](deploy/README.md#운영-배포-절차)를 실행하면 운영 호스트가 두 이미지의 `latest`를 내려받는다.
-두 이미지가 현재 `main`의 같은 CI 빌드인지 확인하고 해당 다이제스트로 서비스를 갱신한다.
+[GitHub 웹훅을 연결](deploy/README.md#github-웹훅으로-자동-배포)하면 일반 버전의 CI가 성공할 때 Jenkins가 [운영 배포](deploy/README.md#운영-배포-절차)를 시작한다.
+운영 호스트에서 두 이미지의 `latest`를 내려받아 현재 `main`과 웹훅의 버전, 실행 ID, 시도 번호를 대조한다.
+이미 배포한 조합은 건너뛴다. 스냅샷은 자동 배포하지 않는다. 최초 설치와 설정 변경을 위한 수동 배포도 지원한다.
 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
 Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를

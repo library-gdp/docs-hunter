@@ -3,6 +3,7 @@
 set -euo pipefail
 repository=${1:?}
 revision=${2:?}
+ci_release=${3:-}
 previous=
 images=()
 for image in app codex; do
@@ -22,6 +23,10 @@ for image in app codex; do
   fi
   if [[ -n $previous && $previous != "$labels" ]]; then
     echo "Mismatched latest images: app=$previous codex=$labels" >&2
+    exit 1
+  fi
+  if [[ -n $ci_release && $labels != "$ci_release" ]]; then
+    echo "Expected $ci_release, got $repo: $labels" >&2
     exit 1
   fi
   previous=$labels

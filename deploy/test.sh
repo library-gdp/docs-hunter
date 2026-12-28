@@ -338,6 +338,36 @@ for failure in pull digest missing invalid stale different mixed; do
   if grep -q '^compose ' host/log; then exit 1; fi
 done
 grep -q 'Mismatched latest images' output
+(
+  export GITHUB_WEBHOOK=true GH_TITLE="CI $IMAGE_TAG" GH_RUN_ID=321 GH_ATTEMPT=2 SMOKE_TEST=false
+  unset SMOKE_TOKEN SMOKE_PROJECT
+  for invalid in 'GH_TITLE=CI 1.2.3-SNAPSHOT' 'GH_TITLE=other' GH_RUN_ID=0 GH_ATTEMPT= \
+    "GH_TITLE=CI $IMAGE_TAG"$'\nextra'; do
+    : > host/log
+    if env "$invalid" bash deploy/production.sh >output 2>&1; then exit 1; fi
+    [[ ! -s host/log ]]
+  done
+  # A queued run must not deploy a later build, even for the same revision.
+  for mismatch in GH_RUN_ID=322 GH_ATTEMPT=3 'GH_TITLE=CI 1.2.4' FAIL=mixed FAIL=stale; do
+    : > host/log
+    if env "$mismatch" bash deploy/production.sh >output 2>&1; then exit 1; fi
+    if grep -q '^compose ' host/log; then exit 1; fi
+    [[ $(readlink host/current) == "$previous" ]]
+  done
+  : > host/log
+  bash deploy/production.sh >output 2>&1
+  active=$(readlink host/current)
+  [[ $active != "$previous" && $(grep -c 'pnpm migrate' host/log) == 1 ]]
+  if grep -qx smoke host/log; then exit 1; fi
+  releases=$(echo host/release.*)
+  : > host/log
+  bash deploy/production.sh >output 2>&1
+  grep -q 'Already running' output
+  [[ $(readlink host/current) == "$active" && $(echo host/release.*) == "$releases" ]]
+  if grep -q '^compose ' host/log; then exit 1; fi
+)
+# Manual runs can still redeploy the same images with new settings or smoke tests.
+previous=$(readlink host/current)
 if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
 grep -q 'Restoring ' output
 if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
