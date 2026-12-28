@@ -22,27 +22,12 @@ fi
 root=${RELEASE_ROOT:-/srv/docs-hunter}
 cd "$root"
 exec 9>deploy.lock
-flock -n 9 || { echo 'Unable to acquire deploy.lock' >&2; exit 1; }
+flock -n 9
 previous=$(readlink -f current || true)
-skip() {
-  echo "Skipping automatic deployment: $*" >&2
-  exit 0
-}
-selection=${5:-}
-automatic=false
-if [[ ${1:-} == --poll || -n $selection ]]; then
-  automatic=true
-  [[ ${RECOVERY:?} == compatible && $2 == false ]] || exit 1
-  [[ ! -e auto-deploy.paused ]] || skip 'paused'
-  [[ -e current || -L current ]] || skip 'manual BOOTSTRAP required'
-fi
 case ${RECOVERY:?} in
   bootstrap) [[ ! -e current && ! -L current ]] ;;
   compatible|volume)
-    if [[ ! -L current || ! -f "$previous/images.env" ]]; then
-      echo 'Expected a current release with images.env. Check the host before deploying.' >&2
-      exit 1
-    fi
+    [[ -L current && -f "$previous/images.env" ]]
     if ! grep -Fq '${APP_IMAGE:' "$previous/compose.yaml"; then
       echo 'Previous Compose uses separate services. Manual cutover required. See deploy/README.md.' >&2
       exit 1
@@ -65,56 +50,18 @@ case ${RECOVERY:?} in
   *) echo 'Schema compatibility unverified. Stop for manual recovery planning.' >&2; exit 1 ;;
 esac
 
-# Never source a release file. Read exactly the two pinned references.
-image_pair() {
-  local -a lines
-  mapfile -t lines < "$1"
-  if [[ ${#lines[@]} != 3 || ${lines[0]} != '# '* ||
-        ! ${lines[1]} =~ ^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ||
-        ! ${lines[2]} =~ ^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]]; then
-    echo "Invalid pinned images in $1" >&2
-    return 1
-  fi
-  printf '%s %s\n' "${lines[1]##*@}" "${lines[2]##*@}"
-}
-
-pins=()
-if [[ $automatic == true ]]; then
-  running=$(image_pair "$previous/images.env")
-  # A manual cutover between the two SSH sessions invalidates this poll.
-  base=$(stat -Lc '%d:%i' current)
-  if [[ ${1:-} == --poll ]]; then
-    pair=$(node "$OLDPWD/deploy/docker-hub.mjs" "$3")
-  else
-    [[ ${selection%% *} == "$base" ]] || skip 'current changed since poll'
-    pair=${selection#* }
-  fi
-  [[ $pair =~ ^sha256:[0-9a-f]{64}\ sha256:[0-9a-f]{64}$ ]] || exit 1
-  [[ $pair != "$running" ]] || skip 'unchanged digests'
-  read -r app codex <<< "$pair"
-  [[ $app != "${running% *}" && $codex != "${running#* }" ]] || skip 'waiting for both images'
-  [[ ! -e "failed.${pair/ /_}" ]] || skip 'previously failed pair, retry manually'
-  pins=("$app" "$codex")
-fi
-
-if [[ ${1:-} == --jenkins || ${1:-} == --poll ]]; then
-  # Both SSH sessions verify the pins under the lock in their own temporary directory.
-  bash "$OLDPWD/deploy/pull-latest.sh" "$3" "$4" "${pins[@]}" > "$OLDPWD/deploy/images.env"
-fi
-pair=$(image_pair "$OLDPWD/deploy/images.env")
-if [[ ${1:-} == --poll ]]; then
-  printf '%s %s\n' "$base" "$pair"
-  exit 0
-fi
-
-# A failed or interrupted rollout must not be repeated by the timer. Keep
-# separate markers so a different pair can proceed without forgetting this one.
-failed="failed.${pair/ /_}"
-if [[ $RECOVERY == compatible ]]; then touch "$failed"; fi
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
-cp "$OLDPWD"/deploy/{compose.yaml,smoke.mjs,images.env} "$candidate/"
+cp "$OLDPWD"/deploy/{compose.yaml,smoke.mjs} "$candidate/"
+if [[ ${1:-} == --jenkins ]]; then
+  bash "$OLDPWD/deploy/pull-latest.sh" "$3" "$4" > "$candidate/images.env"
+else
+  cp "$OLDPWD/deploy/images.env" "$candidate/"
+fi
 # Database and image settings in the agent environment would override the pinned release.
 unset CONFIG_FILE SMOKE_TOKEN SMOKE_PROJECT SMOKE_MCP_URL DATABASE_URL APP_IMAGE CODEX_IMAGE CODEX_BIN CODEX_HOME CODEX_UID CODEX_GID
+grep -Eq '^APP_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
+grep -Eq '^CODEX_IMAGE=[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$' "$candidate/images.env"
+[[ $(wc -l < "$candidate/images.env") == 3 ]]
 if [[ ${1:-} == --jenkins ]]; then
   cp "$OLDPWD"/{production.env,docs-hunter.yaml} "$candidate/"
   # The bind-mounted YAML must be readable by the unprivileged container user.
@@ -228,5 +175,4 @@ fi
 ln -s "$candidate" "$candidate/active"
 mv -Tf "$candidate/active" current
 trap - EXIT
-rm -f "$failed"
 echo "Active release $candidate"
