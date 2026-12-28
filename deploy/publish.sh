@@ -49,12 +49,13 @@ for image in app codex; do
   matches "$digest" '^sha256:[0-9a-f]{64}$' || { echo "missing digest for $repo" >&2; exit 1; }
   printf '%s_IMAGE=%s@%s\n' "$key" "$repo" "$digest" >> "$temp/images.env"
 done
-# Only advance latest after both non-snapshot images have verified digests.
-if [ "$snapshot" = false ]; then
+# Advance the shared tags only after both versioned images have verified digests.
+for tag in latest-SNAPSHOT latest; do
+  if [ "$tag" = latest ] && [ "$snapshot" = true ]; then continue; fi
   for image in app codex; do
     repo="$CONTAINER_REGISTRY/$CONTAINER_REPOSITORY-$image"
-    docker tag "$repo:$IMAGE_TAG" "$repo:latest"
-    docker push "$repo:latest"
+    docker tag "$repo:$IMAGE_TAG" "$repo:$tag"
+    docker push "$repo:$tag"
   done
-fi
+done
 mv "$temp/images.env" deploy/images.env

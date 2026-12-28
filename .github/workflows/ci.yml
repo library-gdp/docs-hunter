@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '앱과 이미지 버전 (예: 1.2.3, 재빌드용 1.2.44-SNAPSHOT은 latest 유지)'
+        description: '앱과 이미지 버전 (예: 1.2.3, 1.2.44-SNAPSHOT). 모든 빌드는 latest-SNAPSHOT, 일반 버전은 latest도 갱신'
         required: true
         type: string
 

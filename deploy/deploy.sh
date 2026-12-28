@@ -53,7 +53,9 @@ esac
 candidate=$(mktemp -d "$root/release.XXXXXXXX")
 cp "$OLDPWD"/deploy/{compose.yaml,smoke.mjs} "$candidate/"
 if [[ ${1:-} == --jenkins ]]; then
-  bash "$OLDPWD/deploy/pull-latest.sh" "$3" "$4" > "$candidate/images.env"
+  repository=${3:?}
+  tag=${4:?}
+  bash "$OLDPWD/deploy/pull-latest.sh" "$repository" "$tag" > "$candidate/images.env"
 else
   cp "$OLDPWD/deploy/images.env" "$candidate/"
 fi
