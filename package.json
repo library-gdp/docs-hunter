@@ -1,6 +1,6 @@
 {
   "name": "docs-hunter",
-  "version": "0.0.0-dev",
+  "version": "0.0.0-SNAPSHOT",
   "private": true,
   "packageManager": "pnpm@10.34.10",
   "engines": {
