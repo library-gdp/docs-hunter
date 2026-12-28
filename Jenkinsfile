@@ -1,8 +1,7 @@
 pipeline {
   agent { label 'docker-host' }
   triggers {
-    // Jenkins treats H/1 like H (one minute per hour). A single trigger ORs its lines.
-    cron('H/1 * * * *\n* * * * *')
+    cron('* * * * *')
   }
   parameters {
     booleanParam(name: 'BOOTSTRAP', defaultValue: false, description: '최초 계정·프로젝트 생성 (current가 없어야 함, 운영 스모크 생략)')

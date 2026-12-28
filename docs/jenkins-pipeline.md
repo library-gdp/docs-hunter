@@ -61,7 +61,7 @@ Jenkins는 GitHub Actions의 실행 상태나 산출물에 의존하지 않는�
 
 ### 실행 원인과 폴링
 
-[Jenkins 기본 cron](https://www.jenkins.io/doc/book/pipeline/syntax/#triggers) 하나를 사용한다. `H/1 * * * *`의 1은 [Jenkins에서 간격을 생략했을 때와 같은 값](https://github.com/jenkinsci/jenkins/blob/master/core/src/main/java/hudson/scheduler/BaseParser.java#L93-L113)이다. 매시 한 분만 선택되므로 같은 트리거에 `* * * * *`도 지정한다. [CronTabList](https://github.com/jenkinsci/jenkins/blob/master/core/src/main/java/hudson/scheduler/CronTabList.java#L48-L57)가 일치하는 줄을 찾으면 즉시 반환해 매분 한 번 실행된다.
+[Jenkins 기본 cron](https://www.jenkins.io/doc/book/pipeline/syntax/#triggers)에 `* * * * *` 한 줄을 지정해 매분 한 번 Docker Hub를 조회한다.
 
 [Jenkins 빌드 원인](https://www.jenkins.io/doc/pipeline/examples/#get-build-cause)을 확인한다. 타이머(`TimerTriggerCause`)가 포함되면 항상 자동 경로를 사용한다. `BOOTSTRAP`, `MIGRATE_DOCUMENT_VOLUME`, `SMOKE_TEST`는 모두 꺼진다. 사용자 실행(`UserIdCause`)은 폴링 없이 수동 배포하고 그 밖의 원인은 거부한다.
 

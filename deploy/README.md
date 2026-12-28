@@ -109,7 +109,7 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 2. **Pipeline → Definition**을 **Pipeline script from SCM**으로 지정한다. **SCM**은 **Git**, **Repository URL**은 `https://github.com/library-gdp/docs-hunter.git`으로 설정한다. 인증이 필요하면 별도의 Git 읽기 자격 증명을 선택한다.
 3. **Branches to build → Branch Specifier**에는 `*/main` 하나만 두고 **Script Path**를 `Jenkinsfile`로 지정해 저장한다. 이 작업의 SCM 설정에서 빌드 대상을 제한하며 PR이나 브랜치별 작업은 생성하지 않는다.
 4. **첫 수동 실행도 배포를 시도한다.** 운영 준비를 마치고 실행 권한을 제한한 뒤 새 Jenkinsfile로 한 번 실행해 파라미터와 타이머를 등록한다. 최초 설치에서 `BOOTSTRAP`이 아직 안 보이면 첫 실행은 `current`가 없어 중단된다. 이후 **Build with Parameters**에서 선택한다. 이미 운영 중인 작업은 첫 실행부터 수동 재배포가 가능하다.
-5. 작업 설정에서 매분 실행 여부를 확인한다. Jenkins의 [cron 파서](https://github.com/jenkinsci/jenkins/blob/master/core/src/main/java/hudson/scheduler/BaseParser.java#L93-L113)는 `H/1 * * * *`만 있으면 한 시간에 한 번 실행한다. Jenkinsfile은 같은 트리거에 `* * * * *`를 한 줄 더 지정한다. [두 줄 중 하나라도 일치하면](https://github.com/jenkinsci/jenkins/blob/master/core/src/main/java/hudson/scheduler/CronTabList.java#L48-L57) 그 분에 한 번 실행한다. 최근 빌드 240건을 보관하고 동시 실행은 차단한다.
+5. 작업 설정에서 타이머에 `* * * * *` 한 줄만 등록됐는지 확인한다. 매분 한 번 실행하며 최근 빌드 240건을 보관하고 동시 실행은 차단한다.
 
 ## 운영 배포 절차
 
