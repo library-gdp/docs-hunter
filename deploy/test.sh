@@ -3,7 +3,6 @@
 set -euo pipefail
 for file in deploy/*.sh; do bash -n "$file"; done
 node --check deploy/smoke.mjs
-node --check deploy/docker-hub.mjs
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 cp -r deploy docs-hunter.yaml "$temp/"
@@ -39,33 +38,23 @@ case "$1" in
     esac ;;
   pull)
     case "$2" in
-      *@sha256:*)
-        if [[ ${FAIL:-} == pull ]]; then echo secret-pat >&2; exit 1; fi
-        touch "$RELEASE_ROOT/${2##*@}"
-        echo "Digest: ${2##*@}" ;;
-      *-app:latest) printf 'Digest: sha256:%064d\n' "${APP_NUMBER:-1}" ;;
+      *-app:latest) printf 'Digest: sha256:%064d\n' 1 ;;
       *-codex:latest)
         if [[ ${FAIL:-} == pull ]]; then exit 1; fi
-        if [[ ${FAIL:-} != digest ]]; then printf 'Digest: sha256:%064d\n' "${CODEX_NUMBER:-2}"; fi ;;
+        if [[ ${FAIL:-} != digest ]]; then printf 'Digest: sha256:%064d\n' 2; fi ;;
       *) exit 1 ;;
     esac ;;
   image)
     case "$2" in
       inspect)
-        if [[ $4 == '{{.Id}}' ]]; then
-          [[ -f "$RELEASE_ROOT/${5##*@}" ]]
-          exit
-        fi
         [[ $4 == *org.opencontainers.image.version*org.opencontainers.image.revision*io.github.library-gdp.docs-hunter.build* ]] || exit 1
         [[ $5 == *@sha256:* || $5 == sha256:partial ]] || exit 1
         tag=$IMAGE_TAG revision=$IMAGE_REVISION build=$IMAGE_BUILD
         case "${FAIL:-}" in
           stale) revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
-          commit) if [[ $5 == *-codex@* ]]; then revision=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi ;;
           missing) build= ;;
           invalid) tag=latest ;;
           different) if [[ $5 == *-codex@* ]]; then tag=1.2.4; fi ;;
-          run) if [[ $5 == *-codex@* ]]; then build=322-2; fi ;;
           mixed) if [[ $5 == *-codex@* ]]; then build=321-3; fi ;;
         esac
         echo "$tag:$revision:$build" ;;
@@ -320,7 +309,7 @@ export WEB_URL=https://web.test
 export SMOKE_PROJECT=smoke-test SMOKE_TOKEN='secret-$token' EXPECT_URL=$WEB_URL/mcp
 unset SMOKE_MCP_URL
 export POSTGRES_USER='test@user' POSTGRES_PASSWORD='p@ss:/$#%'
-if POSTGRES_PASSWORD='' bash deploy/production.sh 2>error; then exit 1; fi
+if POSTGRES_PASSWORD= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q POSTGRES_PASSWORD error
 if POSTGRES_HOST='host/db' bash deploy/production.sh 2>error; then exit 1; fi
 grep -q POSTGRES_HOST error
@@ -336,7 +325,7 @@ for invalid in 'CODEX_HOME=/' 'CODEX_UID=0' 'CODEX_GID=-1' 'WEB_URL=http://web.t
   if env "$invalid" bash deploy/production.sh 2>error; then exit 1; fi
   grep -q "${invalid%%=*}" error
 done
-if PROD_HOST='' bash deploy/production.sh 2>error; then exit 1; fi
+if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:tag bash deploy/production.sh; then exit 1; fi
@@ -371,198 +360,6 @@ grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
 grep -Fxq '  web: https://web.test' "$previous/docs-hunter.yaml"
 grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
 [[ $(stat -c %a "$previous/docs-hunter.yaml") == 644 ]]
-# Simulate the two Jenkins SSH sessions with a disposable host and Docker login.
-(
-  export RELEASE_ROOT=$temp/poll DOCKER_CONFIG=$temp/docker-config
-  export APP_NUMBER=1 CODEX_NUMBER=2
-  mkdir -p poll/tmp "$DOCKER_CONFIG"
-  unset SMOKE_TOKEN SMOKE_PROJECT PRIVATE
-  cat > registry.mjs <<'JS'
-import assert from 'node:assert/strict'
-import { appendFileSync } from 'node:fs'
-const { RELEASE_ROOT, APP_NUMBER, CODEX_NUMBER, FAIL, PRIVATE } = process.env
-global.fetch = async (address, { method, headers, signal, redirect }) => {
-  const url = new URL(address)
-  const auth = headers.Authorization
-  assert.equal(redirect, 'error')
-  assert.ok(signal instanceof AbortSignal)
-  if (url.origin === 'https://auth.docker.io') {
-    assert.equal(method, 'GET')
-    assert.equal(url.pathname, '/token')
-    assert.equal(url.searchParams.get('service'), 'registry.docker.io')
-    assert.deepEqual(url.searchParams.getAll('scope'), ['repository:org/docs-hunter-app:pull', 'repository:org/docs-hunter-codex:pull'])
-    assert.equal(auth, PRIVATE ? 'Basic ' + Buffer.from('reader:secret-pat').toString('base64') : undefined)
-    if (FAIL === 'auth') return new Response('secret-pat', { status: 401 })
-    if (FAIL === 'network') throw Error('secret-pat')
-    return Response.json({ token: 'secret-bearer' })
-  }
-  assert.equal(url.origin, 'https://registry-1.docker.io')
-  assert.equal(method, 'HEAD')
-  assert.equal(auth, 'Bearer secret-bearer')
-  assert.match(headers.Accept, /application\/vnd\.oci\.image\.index/)
-  assert.match(headers.Accept, /application\/vnd\.docker\.distribution\.manifest\.v2/)
-  const [, image] = url.pathname.match(/^\/v2\/org\/docs-hunter-(app|codex)\/manifests\/latest$/)
-  appendFileSync(RELEASE_ROOT + '/log', 'HEAD ' + image + '\n')
-  let digest = 'sha256:' + (image === 'app' ? APP_NUMBER : CODEX_NUMBER).padStart(64, '0')
-  if (image === 'codex') {
-    if (FAIL === 'rate') return new Response(null, { status: 429 })
-    if (FAIL === 'denied') return new Response(null, { status: 403 })
-    if (FAIL === 'missing-header') return new Response()
-    if (FAIL === 'invalid-header') digest = 'sha256:secret-bearer'
-  }
-  return new Response(null, { headers: { 'docker-content-digest': digest } })
-}
-JS
-  poll() (
-    unset POSTGRES_USER POSTGRES_PASSWORD POSTGRES_HOST WEB_URL
-    NODE_OPTIONS="--import=$temp/registry.mjs" bash deploy/production.sh --poll
-  )
-  auto() {
-    BOOTSTRAP=true MIGRATE_DOCUMENT_VOLUME=true SMOKE_TEST=true bash deploy/production.sh --auto "$1"
-  }
-  # No credential or host setup beyond SSH is needed to skip a fresh install.
-  poll >selection
-  [[ ! -s selection && ! -e poll/current ]]
-  cp -r "$previous" poll/initial
-  ln -s "$RELEASE_ROOT/initial" poll/current
-  skip_poll() {
-    : > poll/log
-    poll >selection 2>output
-    [[ ! -s selection ]]
-    if grep -Eq '^(pull|image|compose|smoke)' poll/log; then exit 1; fi
-  }
-  skip_poll
-  grep -q 'unchanged' output
-  [[ $(grep -c '^HEAD ' poll/log) == 2 ]]
-  (
-    exec 8>poll/deploy.lock
-    flock -n 8
-    if poll >selection 2>output; then exit 1; fi
-    grep -q deploy.lock output
-  )
-  APP_NUMBER=3 skip_poll
-  grep -q 'waiting for both' output
-  CODEX_NUMBER=4 skip_poll
-  grep -q 'waiting for both' output
-  touch poll/auto-deploy.paused
-  skip_poll
-  if grep -q HEAD poll/log; then exit 1; fi
-  rm poll/auto-deploy.paused
-
-  export APP_NUMBER=3 CODEX_NUMBER=4 PRIVATE=1
-  encoded=$(node -p "Buffer.from('reader:secret-pat').toString('base64')")
-  printf '{"auths":{"https://index.docker.io/v1/":{"auth":"%s"}}}\n' "$encoded" > "$DOCKER_CONFIG/config.json"
-  reject_poll() {
-    : > poll/log
-    if poll >selection 2>output; then exit 1; fi
-    [[ ! -s selection && $(readlink poll/current) == "$RELEASE_ROOT/initial" ]]
-    if grep -Eq "^compose |secret-|$encoded" poll/log output; then exit 1; fi
-  }
-  for failure in auth denied rate network missing-header invalid-header; do
-    FAIL=$failure reject_poll
-    grep -q 'Docker Hub lookup failed' output
-    if grep -Eq '^(pull|image)' poll/log; then exit 1; fi
-  done
-  TEST_HEAD=other reject_poll
-  [[ ! -s poll/log ]]
-  CONTAINER_REGISTRY=example.org reject_poll
-  grep -q 'Polling requires docker.io' output
-  sed -i '/DOCUMENT_ROOT/d' poll/initial/compose.yaml
-  MIGRATE_DOCUMENT_VOLUME=true reject_poll
-  grep -q MIGRATE_DOCUMENT_VOLUME output
-  cp deploy/compose.yaml poll/initial/compose.yaml
-  sed -i 's/@sha256:.*/:latest/' poll/initial/images.env
-  reject_poll
-  cp "$previous/images.env" poll/initial/images.env
-  FAIL=pull reject_poll
-  for failure in stale commit different run mixed missing invalid; do
-    FAIL=$failure reject_poll
-    grep -q 'image inspect' poll/log
-  done
-  IMAGE_TAG=1.2.3-SNAPSHOT reject_poll
-  grep -q SNAPSHOT output
-  [[ -z $(find poll -name 'release.*' -o -name 'failed.*') ]]
-
-  # A configured helper overrides auths. No secrets leave the fake host.
-  cat > docker-credential-mock <<'HELPER'
-#!/usr/bin/env bash
-[[ $1 == get && $(cat) == https://index.docker.io/v1/ ]] || exit 1
-echo '{"Username":"reader","Secret":"secret-pat"}'
-if [[ ${FAIL:-} == helper ]]; then echo secret-pat >&2; exit 1; fi
-HELPER
-  chmod +x docker-credential-mock
-  echo '{"credsStore":"mock","auths":{"https://index.docker.io/v1/":{"auth":"invalid"}}}' > "$DOCKER_CONFIG/config.json"
-  FAIL=helper reject_poll
-  rm -f poll/sha256:*
-  : > poll/log
-  selected=$(poll 2>output)
-  [[ $selected == *" sha256:$(printf '%064d' 3) sha256:$(printf '%064d' 4)" ]]
-  # Pause even after selection, then move latest and deploy only the pinned pair.
-  touch poll/auto-deploy.paused
-  auto "$selected"
-  [[ -z $(find poll -name 'release.*') && $(readlink poll/current) == "$RELEASE_ROOT/initial" ]]
-  rm poll/auto-deploy.paused
-  if auto 'malformed selection'; then exit 1; fi
-  # Even a manual redeploy of the old digests invalidates a pending selection.
-  cp -r poll/initial poll/replaced
-  ln -sfn "$RELEASE_ROOT/replaced" poll/current
-  auto "$selected" 2>skipped
-  grep -q 'current changed' skipped
-  [[ $(readlink poll/current) == "$RELEASE_ROOT/replaced" ]]
-  ln -sfn "$RELEASE_ROOT/initial" poll/current
-  if FAIL=mixed auto "$selected" >>output 2>&1; then exit 1; fi
-  [[ -z $(find poll -name 'release.*' -o -name 'failed.*') ]]
-  APP_NUMBER=5 CODEX_NUMBER=6 auto "$selected" >>output 2>&1
-  active=$(readlink poll/current)
-  [[ $active != "$RELEASE_ROOT/initial" && -s $active/production.env && -s $active/docs-hunter.yaml ]]
-  for image in app codex; do
-    number=3
-    if [[ $image == codex ]]; then number=4; fi
-    ref="docker.io/org/docs-hunter-$image@sha256:$(printf '%064d' "$number")"
-    grep -Fxq "pull $ref" poll/log
-    grep -Fxq "${image^^}_IMAGE=$ref" poll/current/images.env
-  done
-  auto "$selected"
-  [[ $(grep -c 'pnpm migrate' poll/log) == 1 && $(grep -c '^HEAD ' poll/log) == 2 && $(grep -c '^pull ' poll/log) == 2 ]]
-  if grep -Eq ":latest|^smoke|volume-check|bootstrap.ts|secret-|$encoded|p%40ss" poll/log output; then exit 1; fi
-  skip_poll
-  grep -q 'unchanged' output
-
-  # A failed cutover restores current. Neither replay nor a later timer retries it.
-  export APP_NUMBER=5 CODEX_NUMBER=6
-  selected=$(poll)
-  if HEALTHY_RELEASE="$active" FAIL=health auto "$selected" >output 2>&1; then exit 1; fi
-  grep -Fq "Restoring $active" output
-  auto "$selected"
-  [[ $(readlink poll/current) == "$active" && $(grep -c 'pnpm migrate' poll/log) == 1 ]]
-  skip_poll
-  grep -q 'previously failed' output
-  export APP_NUMBER=7 CODEX_NUMBER=8
-  selected=$(poll)
-  auto "$selected"
-  [[ $(readlink poll/current) != "$active" ]]
-  active=$(readlink poll/current)
-
-  # Migration failures also block the pair. A manual retry can deploy it twice.
-  export APP_NUMBER=9 CODEX_NUMBER=10
-  selected=$(poll)
-  if FAIL=migrate auto "$selected"; then exit 1; fi
-  [[ $(readlink poll/current) == "$active" ]]
-  skip_poll
-  grep -q 'previously failed' output
-  export SMOKE_TEST=false
-  touch poll/auto-deploy.paused
-  bash deploy/production.sh
-  [[ $(readlink poll/current) != "$active" ]]
-  rm poll/auto-deploy.paused
-  active=$(readlink poll/current)
-  bash deploy/production.sh
-  [[ $(readlink poll/current) != "$active" && $(grep -c 'pnpm migrate' poll/log) == 2 ]]
-  [[ ! -e "poll/failed.sha256:$(printf '%064d' 9)_sha256:$(printf '%064d' 10)" ]]
-  skip_poll
-  grep -q 'unchanged' output
-  [[ -z $(ls -A poll/tmp) ]]
-)
 # The DB-only release cannot be replaced by a normal build. Exercise the
 # explicit transition under the real SSH framing and deployment lock.
 (

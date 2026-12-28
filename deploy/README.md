@@ -1,6 +1,6 @@
 # GitHub Actions CI와 Jenkins 운영 배포
 
-Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 의존성을 설치한 뒤 `bash deploy/test.sh`로 레지스트리, Docker, SSH와 외부 요청을 대체한 오프라인 테스트를 실행한다. 공개·비공개 저장소 조회, 부분 게시, 다이제스트 고정, 잠금, 실패 조합 차단, 수동 재배포, 최초 설치, 볼륨 이관, 마이그레이션, 스모크와 복구를 검사한다.
+Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 의존성을 설치한 뒤 `bash deploy/test.sh`로 레지스트리, Docker, SSH와 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
 
 `node deploy/compose-test.mjs`는 Docker 데몬이나 로그인 없이 Compose CLI로 포트와 운영 앱의 마운트·권한과 모의 환경의 격리를 확인한다.
 
@@ -18,7 +18,7 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 
 3. GitHub Actions의 `GITHUB_TOKEN`이 `contents: write` 권한으로 `main`에 버전 커밋을 푸시할 수 있어야 한다. 저장소 정책으로 푸시가 거절되면 이미지 게시 전에 중단한다.
 4. [CI 워크플로](../.github/workflows/ci.yml)가 기본 브랜치에 반영된 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전을 입력한다. push나 PR로 실행되지 않는다. GitHub에 Jenkins 접속 정보, 운영 SSH 키, DB 암호나 Codex 자격 증명을 등록하지 않는다.
-5. [Jenkins](#jenkins-준비)를 설정하면 두 이미지의 `latest` 게시 후 다음 폴링부터 [자동 배포](#운영-배포-절차) 대상이 된다. Jenkins는 GitHub Actions 실행 결과와 산출물을 조회하지 않는다. 두 이미지 게시 후 산출물 업로드만 실패해도 배포할 수 있다.
+5. 두 이미지의 `latest`가 갱신되면 Jenkins에서 [운영 배포](#운영-배포-절차)를 별도로 시작한다. CI 실행 번호나 산출물을 전달할 필요는 없다.
 
 ### 버전 입력과 재시도
 
@@ -34,7 +34,7 @@ Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 �
 
 - Controller에 Pipeline, Git, Docker Pipeline, Credentials Binding, Folders와 [Folder Properties Plugin](https://plugins.jenkins.io/folder-properties/)을 설치한다. Folder Properties는 **Expose these properties at build start** 옵션을 지원하는 버전을 사용한다.
 - 운영 애플리케이션을 실행할 Linux Agent 한 대에만 `docker-host` 라벨을 지정한다. Agent 계정에 Git과 로컬 Docker Engine 25 이상, 소켓 접근 권한을 준비한다. Controller에는 Docker가 필요 없다.
-- `node:24.20.0-bookworm` 컨테이너에서 운영 SSH와 배포 시 npm 레지스트리에 접근할 수 있어야 한다. Docker 소켓은 컨테이너에 마운트하지 않는다. 스케줄은 Jenkins 기본 cron을 사용한다. 외부에서 접근할 Jenkins 주소, 웹훅 및 별도 감시 서비스는 필요 없다.
+- 배포 단계의 `node:24.20.0-bookworm` 컨테이너에서 npm 레지스트리에 접근할 수 있어야 한다. Docker 소켓은 컨테이너에 마운트하지 않는다.
 
 ### 2. Folder 생성과 환경 변수 등록
 
@@ -45,7 +45,7 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 | 이름 | 값 |
 | --- | --- |
 | `CONTAINER_REPOSITORY` | GitHub Actions와 같은 `<namespace>/docs-hunter` 값. 접미사와 태그는 생략한다. |
-| `CONTAINER_REGISTRY` | 폴링은 Docker Hub 전용이다. 생략하거나 `docker.io`로 설정한다. 다른 레지스트리는 수동 배포만 지원한다. |
+| `CONTAINER_REGISTRY` | GitHub Actions와 같은 레지스트리. 생략하면 `docker.io` |
 | `PROD_HOST` | 같은 노드로 접속할 때 `host.docker.internal`. 사용자명과 포트를 제외한 호스트명 또는 IP |
 | `PROD_PORT` | 호스트 OS의 실제 SSH 포트 번호(1–65535). 예시 값은 `2222` |
 | `POSTGRES_HOST` | 운영 앱과 워커에서 접근 가능한 DB 호스트명 또는 IP. 예시 `docs-hunter-postgres` |
@@ -61,13 +61,7 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 
 ### 3. 운영 호스트의 레지스트리 접근
 
-운영 호스트의 **SSH 배포 계정**이 두 저장소에서 이미지를 내려받을 수 있도록 준비한다. 호스트에서 `auth.docker.io`와 `registry-1.docker.io`에 HTTPS로 연결할 수 있어야 한다. 공개 저장소는 로그인 없이 조회할 수 있다. 비공개 저장소는 두 저장소를 읽을 수 있는 Docker Hub 사용자명과 읽기 전용 Personal Access Token을 사용한다. 기존 로그인이 있으면 그대로 사용한다. 새로 로그인하려면 배포 계정의 터미널에서 다음 명령을 실행하고 암호 입력란에 토큰을 넣는다.
-
-```bash
-docker login --username your-docker-id  # your-docker-id를 실제 사용자명으로 교체
-```
-
-[조회 스크립트](docker-hub.mjs)는 `$DOCKER_CONFIG/config.json`(기본 `~/.docker/config.json`)의 Docker Hub `auths` 또는 [Docker 자격 증명 도우미](https://docs.docker.com/reference/cli/docker/login/#credential-helpers)(`credHelpers`, `credsStore`)에서 사용자명과 토큰을 읽는다. 설정 파일은 배포 계정만 읽을 수 있게 하고 도우미는 비대화형 SSH 세션에서도 실행할 수 있게 한다. 기기 인증으로 받은 identity token은 지원하지 않으므로 사용자명과 읽기 전용 토큰으로 로그인한다. 레지스트리 자격 증명을 Jenkins에 추가하거나 CI 게시용 토큰을 복사하지 않는다.
+운영 호스트의 SSH 배포 계정이 두 저장소에서 이미지를 내려받을 수 있도록 준비한다. 비공개 저장소는 해당 계정으로 읽기 전용 토큰을 사용해 `docker login`한다. Jenkins는 GitHub Actions API나 게시용 토큰을 사용하지 않는다.
 
 ### 4. 운영 SSH 설정
 
@@ -105,57 +99,28 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 ### 6. 일반 Pipeline 생성
 
-1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CD`로 입력한 뒤 **Pipeline**을 선택한다. 기존 `docs-hunter/CI` 작업을 전환해도 된다. Jenkinsfile이 기본 타이머를 등록하므로 별도의 트리거를 설정하지 않는다.
+1. `docs-hunter` 폴더 안에서 **New Item**을 열고 이름을 `CD`로 입력한 뒤 **Pipeline**을 선택한다. 기존 `docs-hunter/CI` 작업을 전환해도 된다. 자동 실행 트리거는 끈다.
 2. **Pipeline → Definition**을 **Pipeline script from SCM**으로 지정한다. **SCM**은 **Git**, **Repository URL**은 `https://github.com/library-gdp/docs-hunter.git`으로 설정한다. 인증이 필요하면 별도의 Git 읽기 자격 증명을 선택한다.
 3. **Branches to build → Branch Specifier**에는 `*/main` 하나만 두고 **Script Path**를 `Jenkinsfile`로 지정해 저장한다. 이 작업의 SCM 설정에서 빌드 대상을 제한하며 PR이나 브랜치별 작업은 생성하지 않는다.
-4. **첫 수동 실행도 배포를 시도한다.** 운영 준비를 마치고 실행 권한을 제한한 뒤 새 Jenkinsfile로 한 번 실행해 파라미터와 타이머를 등록한다. 최초 설치에서 `BOOTSTRAP`이 아직 안 보이면 첫 실행은 `current`가 없어 중단된다. 이후 **Build with Parameters**에서 선택한다. 이미 운영 중인 작업은 첫 실행부터 수동 재배포가 가능하다.
-5. 작업 설정에서 타이머에 `* * * * *` 한 줄만 등록됐는지 확인한다. 매분 한 번 실행하며 최근 빌드 240건을 보관하고 동시 실행은 차단한다.
+4. **Build Now도 운영 배포를 시작한다.** 첫 실행 전 운영 준비를 마치고 실행 권한을 제한한다.
 
 ## 운영 배포 절차
 
-운영 호스트에는 Docker, Compose, Node 24, Bash 4 이상, GNU coreutils, tar, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
+[GitHub Actions 준비](#github-actions-준비)를 마친 뒤 현재 `main`에서 CI를 실행한다. **Jenkins → docs-hunter/CD → Build with Parameters**에서 필요에 따라 `BOOTSTRAP`, `SMOKE_TEST`를 선택한다.
 
-### 매분 실행되는 자동 배포
+배포할 때마다 운영 호스트에서 앱과 Codex의 `latest`를 pull한다. [이미지 라벨](pull-latest.sh)이 누락되거나 두 이미지의 버전 또는 CI 실행 번호가 다르거나 체크아웃한 `main`과 커밋이 다르면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 이 방식으로 전환할 때는 먼저 새 CI로 두 이미지를 다시 게시한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
 
-1. Jenkins가 `main`을 체크아웃하고 SSH 키와 호스트 키 파일만 사용해 운영 호스트에 접속한다. 타이머에서는 `BOOTSTRAP`, `MIGRATE_DOCUMENT_VOLUME`, `SMOKE_TEST`를 모두 `false`로 고정한다.
-2. 호스트가 `deploy.lock`을 잡고 `current/images.env`와 두 저장소의 `latest`를 비교한다. [Registry API](https://distribution.github.io/distribution/spec/api/#pulling-an-image)의 manifest `HEAD` 응답에서 `Docker-Content-Digest`를 읽는다. 같거나 한쪽만 바뀌었으면 정상 종료한다. 이미지 다운로드, 의존성 설치, DB 자격 증명 로드, 릴리스 생성, 마이그레이션, 재기동과 스모크를 모두 생략한다.
-3. 두 다이제스트가 모두 바뀌고 이전에 실패한 조합이 아니면 호스트에 없는 이미지만 다이제스트로 받는다. [라벨 검사](pull-latest.sh)에서 버전·커밋 SHA·CI 실행 ID·시도 번호가 모두 일치하고 커밋이 체크아웃한 `origin/main`과 같아야 한다. 대문자 `-SNAPSHOT`으로 끝나는 버전은 거절한다.
-4. 검사에 통과해야 Jenkins가 설정 생성에 필요한 의존성을 설치하고 DB 자격 증명을 읽어 두 번째 SSH로 배포한다. 잠금 안에서 `current`가 교체됐거나 일시 중지됐으면 중단한다. 조회한 다이제스트로 다시 검증하고 배포하므로 그사이 `latest`가 이동해도 대상이 바뀌지 않는다. 서비스 준비 확인 후에만 `current`를 교체한다.
-
-### 자동 배포 중지와 수동 재배포
-
-점검, 비호환 스키마 변경이나 수동 전환에 앞서 운영 호스트의 배포 계정으로 아래 명령을 실행한다.
-
-```bash
-touch /srv/docs-hunter/auto-deploy.paused
-```
-
-타이머는 계속 실행되지만 조회와 자동 배포를 건너뛴다. 이미 시작된 배포는 취소되지 않으므로 진행 중인 빌드의 종료를 확인한다. 작업을 마치고 다음 폴링부터 재개할 때는 아래 명령을 실행한다.
-
-```bash
-rm /srv/docs-hunter/auto-deploy.paused
-```
-
-**Jenkins → docs-hunter/CD → Build with Parameters**에서 일반 재배포는 세 옵션을 모두 해제한다. 수동 실행은 일시 중지, 변경 여부, 이전 실패 기록에 관계없이 두 `latest`를 다시 받아 같은 라벨 검사를 거친다. 같은 조합을 다시 시도하려면 두 태그와 `origin/main`이 여전히 그 빌드를 가리키는지 확인한다. 이미 태그가 이동했다면 각 릴리스의 `images.env`와 보관된 설정을 기준으로 복구한다. 운영 스모크는 수동 실행에서 `SMOKE_TEST`를 선택해야 실행한다.
-
-### 조회 오류와 배포 실패
-
-| 현상 | 확인할 내용 |
-| --- | --- |
-| 변경 없음 또는 한쪽만 변경 | 정상 종료한다. 한쪽만 오래 유지되면 CI의 두 게시 기록을 확인하고, 게시가 중단됐다면 새 일반 버전으로 CI를 실행한다. |
-| `UNSTABLE` | 조회 또는 배포 전 검증 실패다. SSH, 잠금, 네트워크, 읽기 권한(401·403), 요청 제한(429), 다이제스트와 라벨, `current`의 이전 Compose 호환성을 확인한다. 실패 기록을 남기지 않고 다음 폴링에서 다시 확인한다. `main`이 앞서 있으면 새 일반 버전이 필요하다. |
-| 배포 단계 `FAILURE` | 릴리스 준비, 마이그레이션과 서비스 복구 로그를 확인한다. 자동 배포를 멈추고 DB 상태, `current`와 실제 서비스 다이제스트를 대조한다. DB는 자동 복원되지 않는다. |
-| `previously failed pair` | 일반 배포의 릴리스 생성 직전에 호스트에 `failed.<앱 다이제스트>_<Codex 다이제스트>` 파일을 만든다. 실패나 강제 종료 후 같은 조합은 건너뛴다. 원인 해결 후 수동 재배포에 성공하면 해당 파일을 지운다. 다른 조합은 기존 실패 파일과 관계없이 자동 배포할 수 있다. |
+운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
 ### 운영 파일과 사전 준비
 
 [서버 Codex 로그인](../README.md#운영-compose)은 운영 호스트의 전용 계정으로 유지한다. Jenkins는 [기본 YAML](../docs-hunter.yaml)의 `auth.web`만 `WEB_URL`로 교체한다. OAuth 발급자는 이 주소를 그대로 사용하고 MCP와 스모크 검사는 여기에 `/mcp`를 붙인다. 기존 `AUTH_ISSUER`, `MCP_URL`, `SMOKE_MCP_URL`은 사용하지 않으므로 Folder Properties에서 삭제해도 된다. 각 릴리스에 이 YAML과 Codex 경로·UID·GID가 담긴 `production.env`를 저장한다. YAML은 컨테이너 사용자가 읽을 수 있도록 0644로 두며 상위 릴리스 디렉터리는 0700이다. DB 접속 문자열과 스모크 토큰은 파일에 기록하지 않는다.
 
-기존 설치에서 처음 전환할 때는 이전 릴리스 복구용으로 호스트의 공용 `production.env`와 지정된 YAML을 유지한다. 전환 후에는 Jenkins 설정을 변경하고 다시 빌드한다. Jenkins는 공용 `smoke.env`를 읽지 않는다. Jenkins를 거치지 않는 수동 배포는 기존처럼 루트의 `production.env`(DB 접속 문자열과 `CONFIG_FILE` 포함)와 `smoke.env`(주소, 프로젝트, 토큰)를 사용한다. 두 파일은 0600으로 관리한다.
+기존 설치에서 처음 전환할 때는 이전 릴리스 복구용으로 호스트의 공용 `production.env`와 지정된 YAML을 유지한다. 전환 후에는 Jenkins 설정을 변경하고 다시 빌드한다. Jenkins는 공용 `smoke.env`를 읽지 않는다. 수동 배포는 기존처럼 루트의 `production.env`(DB 접속 문자열과 `CONFIG_FILE` 포함)와 `smoke.env`(주소, 프로젝트, 토큰)를 사용한다. 두 파일은 0600으로 관리한다.
 
 1. main 반영 전에 별도 격리 환경에서 [실제 공급자 검증](../docs/tech-stack.md)을 끝낸다. 운영 DB 백업을 복원한 환경에서 새 스키마에 이전 이미지가 동작하고 운영 설정과 호환되는지 확인한다. 호환되지 않으면 자동 배포를 중지한다. 쓰기 중단 시점, 백업 복원과 데이터 대조, 이전 버전 재기동 순서를 별도 검증하고 호환 가능한 단계로 변경을 나눈다.
 2. 기본 빌드는 `RECOVERY=compatible`로 기존 `current`를 요구한다. 최초 설치에만 **Build with Parameters → BOOTSTRAP**을 선택한다. `current`가 있으면 최초 설치를 거부한다. Jenkins 최초 설치는 `SMOKE_PROJECT`와 `docs-hunter-prod-smoke-token` 없이 실행한다. 설치가 끝나면 등록한 계정으로 `WEB_URL`에 로그인할 수 있다. 이후 일반 배포에서는 `BOOTSTRAP`을 해제한다. **Build with Parameters → SMOKE_TEST**의 기본값은 `false`이며 프로젝트와 토큰 없이 배포할 수 있다. 최초 설치에서는 두 옵션을 모두 선택해도 스모크를 생략한다. 일반 배포에서 스모크를 켜려면 [스모크 전용 계정과 프로젝트 권한](../README.md#운영-compose)을 준비하고 MCP 로그인을 승인한다. 스모크 프로젝트 이름과 발급받은 토큰을 Jenkins에 등록한 후 `SMOKE_TEST`를 선택한다. 기존 Compose 관리 DB는 아래 수동 전환 절차를 따른다.
-3. 기존 릴리스에 `DOCUMENT_ROOT`가 없으면 아래 [문서 볼륨으로 첫 전환](#문서-볼륨으로-첫-전환)을 따른다. 쓰기 차단이 필요한 변경은 CI 실행 전에 [자동 배포를 중지](#자동-배포-중지와-수동-재배포)하고 스모크 외 쓰기를 막은 뒤 수동으로 배포한다. 일반 배포는 대기열이 비거나 렌더링과 정리가 끝날 때까지 기다리지 않는다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 앱 이미지로 `DATABASE_URL`에 마이그레이션을 한 번 실행한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
+3. 기존 릴리스에 `DOCUMENT_ROOT`가 없으면 아래 [문서 볼륨으로 첫 전환](#문서-볼륨으로-첫-전환)을 따른다. 운영자는 빌드 전에 스모크 외 쓰기를 차단한다. 일반 배포는 대기열이 비거나 렌더링과 정리가 끝날 때까지 기다리지 않는다. 호스트에서 배포 잠금을 잡고 이전 및 신규 이미지를 내려받는다. 앱 이미지로 `DATABASE_URL`에 마이그레이션을 한 번 실행한다. 실패하면 앱 교체 전에 중단한다. 일부 마이그레이션이 반영됐을 수 있어 재시도 전 DB를 점검한다.
 4. Jenkins 최초 설치는 Compose가 Codex와 앱의 헬스체크 통과 및 워커 기동을 확인하면 `team` 영역에 첫 계정과 `BOOTSTRAP_PROJECT` 프로젝트를 만들고 읽기·쓰기를 허용한다. 계정과 권한은 한 트랜잭션으로 저장한다. 기존 계정이나 프로젝트가 있으면 같은 자격 증명과 프로젝트 권한이 확인되는 경우에만 재시도에 성공한다. 기존 비밀번호나 권한은 변경하지 않는다. 최초 설치에서는 운영 스모크를 생략한다. 외부 HTTPS 경로와 실제 렌더링은 이 단계에서 확인하지 않는다. 일반 배포는 항상 서비스 상태를 확인한다. `SMOKE_TEST=true`이면 이어서 스모크가 실제 작업 한 건을 접수한다. 8분 안에 ready 전환, 버전 웹 경로 응답과 MCP 원문·HTML 읽기를 확인한다. 호출 비용이 발생하고 테스트 버전은 남는다. 브라우저 로그인과 화면 검증은 CI에서 수행한다.
 5. 성공 시에만 `current` 링크를 교체한다. 일반 배포에서 갱신 또는 스모크 실패 시 이전 Compose, 이미지와 해당 릴리스 설정을 다시 시작하고 스크립트가 실패를 반환한다. 최초 설치 중 서비스 기동이나 계정 생성이 실패하면 앱을 중지한다. 이미 `current`가 있는 이전 설치에 첫 사용자가 없다면 링크를 유지하고 [수동 계정 생성과 권한 부여](../README.md#운영-compose)를 사용한다. DB를 자동으로 되돌리지 않는다. 복구 실패나 강제 중단 시 트래픽을 차단하고 호스트의 `current`와 실제 서비스 다이제스트, DB 상태를 대조한 뒤 복구한다.
 
@@ -174,13 +139,13 @@ rm /srv/docs-hunter/auto-deploy.paused
 
 ### Jenkins 실행
 
-1. [자동 배포를 중지](#자동-배포-중지와-수동-재배포)하고 변경된 `main`으로 GitHub Actions CI를 실행해 두 이미지를 게시한다. Jenkins DB 계정에는 마이그레이션 권한이 필요하다. 이 옵션은 DB 백업을 생성하지 않는다.
+1. 변경된 `main`으로 GitHub Actions CI를 실행해 두 이미지를 게시한다. Jenkins DB 계정에는 마이그레이션 권한이 필요하다. 이 옵션은 DB 백업을 생성하지 않는다.
 2. 스모크 외 쓰기를 차단하고 모든 업로더와 다른 워커의 쓰기가 멈췄는지 확인한다. 현재 앱은 실행 상태로 두고 대기·렌더링·정리 작업이 끝나기를 기다린다. 이 옵션은 점검 모드나 프록시 차단을 설정하지 않는다.
 3. **Build with Parameters**에서 `BOOTSTRAP=false`, `MIGRATE_DOCUMENT_VOLUME=true`를 선택한다. `SMOKE_TEST`는 선택 사항이다. 최초 설치와 이관은 함께 실행할 수 없다. 새 체크박스가 보이지 않으면 Jenkins 작업이 갱신된 Jenkinsfile의 파라미터 정의를 읽었는지 확인한다. 일반 빌드도 배포를 시도하므로 주의한다.
 4. [전환 스크립트](volume.sh)가 배포 잠금 아래에서 현재 앱과 Jenkins의 DB 주소를 대조한다. [사전 검사](../packages/data/src/volume-check.mjs)는 이전 마이그레이션 이력, 대기열, 본문 크기와 볼륨 여유 공간을 확인한다.
 5. 기존 서비스를 중지하고 작업 상태와 볼륨 여유 공간을 다시 확인한 뒤, 모든 문서 버전의 경로와 내용으로 SHA-256을 계산한다.
 6. `pnpm migrate`가 원문과 HTML을 16건씩 복사한 뒤 `versions.content`, `versions.html` 열을 제거한다. 모든 버전의 경로와 내용을 기준으로 이관 전 DB와 이관 후 파일의 SHA-256을 대조한다. 일치하면 Codex, 앱과 워커를 기동한다. 준비 확인과 선택한 스모크가 성공해야 `current`를 갱신한다.
-7. 기존 일반 문서와 작업별 문서의 원문·HTML, 신규 렌더링을 확인하고 쓰기를 재개한다. 이후 빌드에서는 **MIGRATE_DOCUMENT_VOLUME을 해제**하고 자동 배포를 재개한다. 운영 DB와 `docs-hunter_documents` 볼륨은 같은 복구 시점으로 백업한다. 운영에서 `down -v`를 사용하지 않는다.
+7. 기존 일반 문서와 작업별 문서의 원문·HTML, 신규 렌더링을 확인하고 쓰기를 재개한다. 이후 빌드에서는 **MIGRATE_DOCUMENT_VOLUME을 해제**한다. 운영 DB와 `docs-hunter_documents` 볼륨은 같은 복구 시점으로 백업한다. 운영에서 `down -v`를 사용하지 않는다.
 
 ### 전환 실패와 복구
 
