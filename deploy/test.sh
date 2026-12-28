@@ -52,17 +52,10 @@ case "$1" in
   image)
     case "$2" in
       inspect)
+        # Only the optional local cleanup inspects labels.
+        [[ $5 == sha256:partial ]] || exit 1
         [[ $4 == *org.opencontainers.image.version*org.opencontainers.image.revision*io.github.library-gdp.docs-hunter.build* ]] || exit 1
-        [[ $5 == *@sha256:* || $5 == sha256:partial ]] || exit 1
-        tag=$IMAGE_TAG revision=$IMAGE_REVISION build=$IMAGE_BUILD
-        case "${FAIL:-}" in
-          revision) if [[ $5 == *-codex@* ]]; then revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi ;;
-          missing) build= ;;
-          invalid) tag=latest ;;
-          different) if [[ $5 == *-codex@* ]]; then tag=1.2.4; fi ;;
-          mixed) if [[ $5 == *-codex@* ]]; then build=321-3; fi ;;
-        esac
-        echo "$tag:$revision:$build" ;;
+        echo "$IMAGE_TAG:$IMAGE_REVISION:$IMAGE_BUILD" ;;
       ls) cat "$RELEASE_ROOT/images" ;;
       rm) [[ ${FAIL:-} != rm || $3 != docs-hunter-ci-app:* ]] ;;
       *) exit 1 ;;
@@ -297,12 +290,6 @@ FAIL=smoke reject
 [[ $(grep -c 'run --rm' host/log) == 3 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
 # Exercise the actual remote command with a local SSH stand-in.
-export TEST_MAIN=$IMAGE_REVISION
-cat > git <<'GIT'
-#!/usr/bin/env bash
-if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-$TEST_MAIN}"
-else echo "$TEST_MAIN"; fi
-GIT
 cat > ssh <<'SSH'
 #!/usr/bin/env bash
 set -eu
@@ -311,9 +298,9 @@ set -eu
 [[ -z ${AUTH_PASSWORD:-} && -z ${AUTH_USERNAME:-} && -z ${SMOKE_TOKEN:-} && -z ${POSTGRES_PASSWORD:-} && $* != *'p%40ss'* && $* != *'p@ss'* ]]
 export CHECK_DATABASE=1
 echo ssh >> "$RELEASE_ROOT/log"
-TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
+TMPDIR="$RELEASE_ROOT/tmp" PATH="${REMOTE_PATH:-$PATH}" sh -c "${!#}"
 SSH
-chmod +x git ssh
+chmod +x ssh
 mkdir host/tmp
 # The deployment host pulls the selected tag without a local CI artifact.
 mv deploy/images.env manual.env
@@ -345,7 +332,6 @@ for invalid in 'CODEX_HOME=/' 'CODEX_UID=0' 'CODEX_GID=-1' 'WEB_URL=http://web.t
 done
 if PROD_HOST='' bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
-if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:tag bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REGISTRY=https://example.org bash deploy/production.sh; then exit 1; fi
 for invalid in '' 1.2.3 latest-snapshot $'latest\nother'; do
@@ -355,40 +341,42 @@ for invalid in '' 1.2.3 latest-snapshot $'latest\nother'; do
 done
 [[ ! -s host/log ]]
 for tag in latest latest-SNAPSHOT; do
-  for failure in pull digest missing invalid revision different mixed; do
+  for failure in pull digest; do
     : > host/log
     if DEPLOY_TAG=$tag FAIL=$failure bash deploy/production.sh >output 2>&1; then exit 1; fi
     [[ $(readlink host/current) == "$previous" ]]
     if grep -q '^compose ' host/log; then exit 1; fi
   done
-  grep -Fq "Mismatched $tag images" output
 done
-if IMAGE_TAG=1.2.4-SNAPSHOT bash deploy/production.sh >output 2>&1; then exit 1; fi
-grep -q 'Refusing SNAPSHOT image' output
-[[ $(readlink host/current) == "$previous" ]]
 if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
 grep -q 'Restoring ' output
 if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
 [[ $(readlink host/current) == "$previous" && -z $(ls -A host/tmp) ]]
-# The inclusive tag may point to either kind of build. Pin both actual digests.
-for version in 1.2.4 1.2.5-SNAPSHOT; do
+# Jenkins still has Node, but its non-interactive SSH session may not.
+mkdir host/bin
+for tool in sh bash awk chmod cp docker flock grep ln mktemp mv readlink rm tar wc; do
+  ln -s "$(command -v "$tool")" "host/bin/$tool"
+done
+for tag in latest latest-SNAPSHOT; do
   : > host/log
-  IMAGE_TAG=$version DEPLOY_TAG=latest-SNAPSHOT bash deploy/production.sh
+  REMOTE_PATH="$RELEASE_ROOT/bin" SMOKE_TEST=false DEPLOY_TAG=$tag bash deploy/production.sh
   diff -u - <(grep '^pull ' host/log) <<EOF
-pull docker.io/org/docs-hunter-app:latest-SNAPSHOT
-pull docker.io/org/docs-hunter-codex:latest-SNAPSHOT
+pull docker.io/org/docs-hunter-app:$tag
+pull docker.io/org/docs-hunter-codex:$tag
 EOF
-  diff -u - host/current/images.env <<EOF
-# $version
+  if grep -Eq '^image inspect|^smoke$' host/log; then exit 1; fi
+  [[ $(grep -c 'pnpm migrate' host/log) == 1 ]]
+  grep -Fxq "# $tag" host/current/images.env
+done
+diff -u - host/current/images.env <<EOF
+# latest-SNAPSHOT
 APP_IMAGE=docker.io/org/docs-hunter-app@sha256:$(printf '%064d' 3)
 CODEX_IMAGE=docker.io/org/docs-hunter-codex@sha256:$(printf '%064d' 4)
 EOF
-  [[ $(tail -1 host/log) == smoke ]]
-done
-# The latest regular release may predate a snapshot on main.
+# The default tag is latest and smoke is still opt-in.
 previous=$(readlink host/current)
 : > host/log
-IMAGE_REVISION=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bash deploy/production.sh
+bash deploy/production.sh
 [[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
 if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
 [[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
@@ -397,7 +385,7 @@ previous=$(readlink host/current)
 grep -Fxq "pull docker.io/org/docs-hunter-app:latest" host/log
 grep -Fxq "pull docker.io/org/docs-hunter-codex:latest" host/log
 diff -u - "$previous/images.env" <<EOF
-# $IMAGE_TAG
+# latest
 APP_IMAGE=docker.io/org/docs-hunter-app@sha256:$(printf '%064d' 1)
 CODEX_IMAGE=docker.io/org/docs-hunter-codex@sha256:$(printf '%064d' 2)
 EOF
@@ -424,7 +412,7 @@ grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
   sed -i '/DOCUMENT_ROOT/d' "$previous/compose.yaml"
   MIGRATE_DOCUMENT_VOLUME=false migration_rejected
   grep -q 'Use MIGRATE_DOCUMENT_VOLUME' output
-  for failure in mixed dbtarget busy; do
+  for failure in pull dbtarget busy; do
     FAIL=$failure migration_rejected
     if grep -Eq ' stop$|pnpm migrate' host/log; then exit 1; fi
   done
