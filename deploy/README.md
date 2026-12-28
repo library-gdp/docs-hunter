@@ -72,7 +72,7 @@ Jenkins 대시보드에서 **New Item → Folder**를 선택해 `docs-hunter`를
 
 Deploy Production은 같은 노드에서 `node:24.20.0-bookworm` 컨테이너를 실행한다. `host.docker.internal`은 Docker의 `host-gateway`를 가리킨다. 컨테이너에서 `PROD_HOST`의 `PROD_PORT`로 연결할 수 있도록 리스닝 주소와 방화벽을 확인한다. SSH 클라이언트가 Agent UID를 조회할 수 있도록 호스트의 `/etc/passwd`를 읽기 전용으로 마운트한다.
 
-호스트 OS에 SSH 서버를 준비한다. 운영 계정에 배포용 공개 키를 등록하고 비대화형 SSH 세션에서 Docker와 Node 24, tar를 실행할 수 있게 한다. Jenkins의 신뢰된 작업 전용 폴더에 다음 자격 증명을 등록한다.
+호스트 OS에 SSH 서버를 준비한다. 운영 계정에 배포용 공개 키를 등록하고 비대화형 SSH 세션에서 Docker와 tar를 실행할 수 있게 한다. 운영 스모크를 사용할 때만 호스트에서 Node 24를 실행할 수 있어야 한다. Jenkins의 신뢰된 작업 전용 폴더에 다음 자격 증명을 등록한다.
 
 - `docs-hunter-prod-ssh`는 **SSH Username with private key** 형식이다. Username에 호스트 OS의 배포 계정명을, Private Key에 CD 컨테이너가 사용할 비대화형 인증용 클라이언트 개인 키를 등록한다. 짝이 되는 공개 키를 배포 계정의 `~/.ssh/authorized_keys`에 추가한다. SSH 서버의 호스트 개인 키는 Jenkins에 복사하지 않는다.
 - `docs-hunter-prod-known-hosts`는 **Secret file** 형식이다. 배포 대상의 신뢰할 수 있는 콘솔에서 아래처럼 SSH 서버의 호스트 공개 키로 만든 `known_hosts` 파일을 업로드한다. 서버가 다른 종류의 키를 사용하면 실제 사용 중인 호스트 공개 키 파일로 바꾼다.
@@ -118,13 +118,13 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 | 해제(기본값) | `latest` | 최근에 게시한 일반 버전 |
 | 선택 | `latest-SNAPSHOT` | 스냅샷을 포함해 가장 최근에 게시한 빌드. 일반 버전일 수도 있다. |
 
-선택한 태그가 없거나 [이미지 라벨](pull-latest.sh)이 누락되면 배포를 중단한다. 다른 태그로 자동 전환하지 않는다. 처음 도입할 때 `latest-SNAPSHOT`은 새 CI로 한 번 게시해야 생긴다. 기존 `latest`에 필수 라벨이 없다면 새 일반 버전으로 CI를 실행한다.
+앱과 Codex의 태그 갱신이 모두 끝난 뒤 배포한다. Jenkins는 Git 커밋이나 이미지의 버전·빌드 라벨을 확인하지 않으므로 게시 도중 배포하면 서로 다른 빌드의 이미지가 함께 실행될 수 있다.
 
-두 이미지의 버전, 커밋, CI 실행 ID와 시도 번호가 서로 다르거나 `latest`가 스냅샷이면 마이그레이션 전에 중단한다. CI가 진행 중이라면 게시 완료 후 배포를 다시 실행한다. 배포와 복구에는 각 릴리스의 `images.env`에 기록한 다이제스트를 사용한다.
+[배포 스크립트](pull-latest.sh)는 선택한 태그로 두 이미지를 내려받고 릴리스의 `images.env`에 태그와 실제 다이제스트를 기록한다. 다운로드에 실패하거나 다이제스트를 얻지 못하면 마이그레이션 전에 중단한다. 다른 태그로 자동 전환하지 않는다.
 
-이미지 커밋과 Jenkins의 `origin/main` 커밋은 달라도 된다. 스냅샷 게시 후에도 이전 `latest`를 배포할 수 있다. 배포 스크립트와 Compose 및 기본 YAML은 체크아웃한 `main`에서 가져오므로 이전 버전을 선택할 때는 현재 설정과 DB 스키마 호환성을 확인한다.
+배포 스크립트와 Compose 및 기본 YAML은 체크아웃한 `main`에서 가져오므로 이전 버전을 선택할 때는 현재 설정과 DB 스키마 호환성을 확인한다.
 
-운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Node 24, Bash, GNU coreutils, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
+운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Bash, GNU coreutils, tar, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
 ### 운영 파일과 사전 준비
 
