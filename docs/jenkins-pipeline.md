@@ -1,6 +1,6 @@
 # GitHub Actions CI와 Jenkins CD 실행 흐름
 
-[GitHub Actions CI](../.github/workflows/ci.yml)는 `main`에서 `workflow_dispatch`로만 실행한다. [Jenkins CD](../Jenkinsfile)는 실행 시점에 운영 호스트에서 두 이미지의 `latest`를 내려받는다. CI에서 Jenkins를 호출하지 않는다. 설정값과 실행 순서는 [운영 가이드](../deploy/README.md)를 따른다.
+[GitHub Actions CI](../.github/workflows/ci.yml)는 `main`에서 `workflow_dispatch`로만 실행한다. [Jenkins CD](../Jenkinsfile)는 운영자가 선택한 `latest` 또는 `latest-SNAPSHOT` 태그로 앱과 Codex를 함께 배포한다. CI에서 Jenkins를 호출하지 않는다. 설정값과 실행 순서는 [운영 가이드](../deploy/README.md)를 따른다.
 
 ## GitHub Actions CI
 
@@ -13,7 +13,7 @@
 의존성을 설치하기 전에 [publish.sh](../deploy/publish.sh)의 `--check` 모드에서 Docker Buildx로 앱과 Codex의 버전 태그를 조회한다. 두 태그가 모두 없다고 확인한 경우에만 진행한다. 조회 오류가 나면 중단한다. 대문자 `-SNAPSHOT`으로 끝나는 버전은 Git과 레지스트리의 중복 검사를 생략한다. 같은 스냅샷을 다시 빌드할 때 버전 변경이 없으면 기존 커밋을 사용한다.
 
 1. [package.json](../package.json)의 Node와 pnpm 버전을 사용한다. Corepack으로 pnpm을 활성화하고 `pnpm install --frozen-lockfile`로 의존성을 설치한다. 인수 테스트에 고정된 Playwright 버전에 맞춰 Chromium과 시스템 의존성을 설치한다.
-2. [deploy/test.sh](../deploy/test.sh)가 이미지 게시, `latest` 이미지 검증, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
+2. [deploy/test.sh](../deploy/test.sh)가 두 공용 태그의 게시와 선택, 이미지 조합 검증, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
 3. [deploy/check.sh](../deploy/check.sh)가 [Compose 설정 검사](../deploy/compose-test.mjs)와 타입 검사를 실행한다. 임시 PostgreSQL 17 컨테이너의 접속 주소를 `TEST_DATABASE_URL`로 전달해 `pnpm test`를 실행하고 종료 시 DB 컨테이너를 정리한다.
 
 ### Images
@@ -44,14 +44,14 @@ CI에서는 두 이미지에 포함된 `package.json`의 버전이 입력값과 
 
 `docker-hub` 환경의 게시용 Secrets는 태그 조회와 게시 단계에만 전달한다. [deploy/publish.sh](../deploy/publish.sh)는 실행마다 임시 Docker 설정 디렉터리로 로그인하고 종료 시 로그인 정보를 삭제한다. 일반 버전은 두 태그의 중복 여부를 다시 확인한 뒤 게시한다.
 
-두 이미지의 버전 태그를 게시하고 SHA-256 다이제스트를 모두 확인한 뒤 일반 버전일 때만 같은 이미지로 각 저장소의 `latest`를 갱신한다. CI 실행이 서로의 태그를 덮어쓰지 않도록 한 번에 한 실행만 진행한다. 두 저장소 갱신은 별도 요청이므로 중간에 실패하면 한쪽만 바뀔 수 있다. Jenkins는 버전, 커밋, CI 실행과 시도 번호 중 하나라도 다르면 배포를 중단한다.
+두 이미지의 버전 태그를 게시하고 SHA-256 다이제스트를 모두 확인한 뒤, 같은 이미지로 두 저장소의 `latest-SNAPSHOT`을 갱신한다. 일반 버전이면 이어서 두 저장소의 `latest`도 갱신한다. 따라서 `latest`는 마지막으로 게시한 일반 버전, `latest-SNAPSHOT`은 스냅샷을 포함해 마지막으로 게시한 빌드를 가리킨다.
 
-일반 버전은 두 `latest` 갱신까지, 스냅샷은 두 버전 태그 게시까지 성공하면 다음 파일을 `release-<version>-<run_attempt>` 산출물로 업로드한다. 이 파일은 게시 이력과 수동 복구용으로 보관한다.
+동시 게시를 막기 위해 CI를 한 번에 하나만 실행한다. 각 태그와 저장소 갱신은 별도 요청이므로 중간에 실패하면 일부만 바뀔 수 있다. 해당 버전의 모든 태그 게시에 성공하면 다음 파일을 `release-<version>-<run_attempt>` 산출물로 업로드한다. 이 파일은 게시 이력과 수동 복구용으로 보관한다.
 
 - `images.env`의 첫 줄은 `# <IMAGE_TAG>`이고, `APP_IMAGE`와 `CODEX_IMAGE`는 `저장소@sha256:다이제스트` 형식이다.
 - [compose.yaml](../deploy/compose.yaml)은 같은 커밋에서 이 두 변수를 참조하는 서비스 구성이다.
 
-Jenkins는 GitHub Actions의 실행 상태나 산출물에 의존하지 않는다. 두 태그가 갱신된 뒤 산출물 업로드만 실패해도 새 이미지로 배포할 수 있다. 러너의 로컬 이미지와 작업 공간은 작업 종료 시 폐기된다.
+Jenkins는 GitHub Actions의 실행 상태나 산출물에 의존하지 않는다. 앱과 Codex의 태그가 갱신된 뒤 산출물 업로드만 실패해도 새 이미지로 배포할 수 있다. 러너의 로컬 이미지와 작업 공간은 작업 종료 시 폐기된다.
 
 ## Jenkins CD
 
@@ -61,13 +61,15 @@ Jenkins는 GitHub Actions의 실행 상태나 산출물에 의존하지 않는�
 
 CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실행한다. Folder Properties의 `PROD_HOST`와 `PROD_PORT`로 SSH 연결한다. 같은 노드의 호스트 OS에 접속하려면 `PROD_HOST=host.docker.internal`과 실제 SSH 포트를 지정한다. Jenkinsfile이 이 별칭을 Docker의 host-gateway에 연결한다. 배포용 Docker Compose 명령은 호스트의 운영 계정으로 실행한다.
 
-[production.sh](../deploy/production.sh)는 체크아웃한 HEAD와 빌드 시 가져온 `origin/main`이 같은지 검사한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
+[production.sh](../deploy/production.sh)는 배포 스크립트를 체크아웃한 HEAD와 빌드 시 가져온 `origin/main`이 같은지 검사한다. 이 검사는 이미지 커밋에는 적용하지 않는다. `USE_LATEST_SNAPSHOT`은 기본값이 `false`이며 이때 `DEPLOY_TAG=latest`를 사용한다. 선택하면 `DEPLOY_TAG=latest-SNAPSHOT`을 사용한다. 다른 태그는 거부한다. 이 단계에서만 SSH 키와 검증된 호스트 키 파일을 사용한다.
 
-이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 스모크 실행 여부, 접속 문자열, 인증 정보, 레지스트리를 포함한 저장소 접두사와 커밋 SHA를 한 줄씩 전송한 뒤 배포 파일을 전송한다. `BOOTSTRAP=true`이면 `docs-hunter-prod-bootstrap`에서 읽은 사용자 이름과 비밀번호, 초기 프로젝트 이름을 JSON 한 줄로 전송한다. 이 값은 앱 컨테이너의 초기화 명령에 표준 입력으로 전달한다. 일반 배포에서는 `SMOKE_TEST=true`일 때만 `docs-hunter-prod-smoke-token`을 읽어 네 번째 줄로 보낸다. 기본값은 `false`이며 이때는 빈 줄을 보낸다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
+이 단계에서만 `docs-hunter-prod-postgres`의 사용자명과 비밀번호를 읽는다. [database-url.mjs](../deploy/database-url.mjs)가 계정 정보와 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`로 접속 문자열을 만든다. [production-config.mjs](../deploy/production-config.mjs)가 Folder Properties를 검증하고 기본 YAML의 `auth.web`에 `WEB_URL`을 반영한다. OAuth 발급자는 같은 주소를 사용하고 MCP와 스모크 검사 주소는 여기에 `/mcp`를 붙여 만든다. SSH 표준 입력으로 복구 모드, 스모크 실행 여부, 접속 문자열, 인증 정보, 레지스트리를 포함한 저장소 접두사와 선택한 태그를 한 줄씩 전송한 뒤 배포 파일을 전송한다. `BOOTSTRAP=true`이면 `docs-hunter-prod-bootstrap`에서 읽은 사용자 이름과 비밀번호, 초기 프로젝트 이름을 JSON 한 줄로 전송한다. 이 값은 앱 컨테이너의 초기화 명령에 표준 입력으로 전달한다. 일반 배포에서는 `SMOKE_TEST=true`일 때만 `docs-hunter-prod-smoke-token`을 읽어 네 번째 줄로 보낸다. 기본값은 `false`이며 이때는 빈 줄을 보낸다. 토큰은 호스트에서 스모크 프로세스 환경에만 설정한다. 마이그레이션과 서비스 교체, 이전 릴리스 복구에 동일한 `DATABASE_URL`을 사용한다. 접속 문자열은 Jenkins 산출물과 릴리스 파일에 저장하지 않는다.
 
 운영 호스트의 임시 디렉터리에 배포 스크립트, Compose 및 생성한 설정을 전송한다. 운영 스모크를 실행할 때만 주소와 프로젝트를 `smoke.env`에 기록하고 임시 디렉터리와 함께 정리한다. `production.env`와 `docs-hunter.yaml`은 릴리스별로 보관해 복구 시 이전 값을 사용한다. 최초 설치는 `BOOTSTRAP`을 선택한 경우에만 허용한다.
 
-[deploy.sh](../deploy/deploy.sh)가 배포 잠금을 획득한 뒤 [pull-latest.sh](../deploy/pull-latest.sh)가 운영 계정으로 `<저장소>-app:latest`와 `<저장소>-codex:latest`를 매번 pull한다. 각 pull 결과의 SHA-256 다이제스트로 이미지를 조회하고 두 이미지의 버전과 빌드 번호가 일치하고 각각의 커밋이 체크아웃한 `main`과 같은지 확인한다. 검증에 성공하면 해당 릴리스의 `images.env`에 두 다이제스트를 고정한다. 이후 `latest`가 바뀌어도 마이그레이션과 기동에는 내려받은 이미지를, 복구에는 이전 릴리스의 이미지를 사용한다.
+[deploy.sh](../deploy/deploy.sh)가 배포 잠금을 획득한 뒤 [pull-latest.sh](../deploy/pull-latest.sh)가 운영 계정으로 `<저장소>-app:<선택 태그>`와 `<저장소>-codex:<선택 태그>`를 pull한다. 각각의 SHA-256 다이제스트로 라벨을 조회해 두 이미지의 버전, 커밋 SHA, CI 실행 ID와 시도 번호가 서로 일치하는지 확인한다. `latest`에서 대문자 `-SNAPSHOT`으로 끝나는 버전이 발견되면 중단한다. `latest-SNAPSHOT`에서는 일반 버전과 스냅샷을 모두 허용한다.
+
+이미지가 Jenkins의 체크아웃보다 이전 커밋이어도 배포할 수 있다. 검증에 성공하면 해당 릴리스의 `images.env`에 두 다이제스트를 고정한다. 이후 태그가 바뀌어도 마이그레이션과 기동에는 내려받은 이미지를, 복구에는 이전 릴리스의 이미지를 사용한다.
 
 ### 문서 볼륨 전환과 일반 배포
 
@@ -79,4 +81,4 @@ CD 컨테이너는 Docker 소켓 없이 기본 브리지 네트워크에서 실�
 
 ## 실패와 종료 처리
 
-`disableConcurrentBuilds()`는 같은 Jenkins 작업의 동시 배포를 막고 `disableRestartFromStage()`는 중간 단계부터 재시작하는 기능을 끈다. Jenkins는 성공 여부와 관계없이 `deleteDir()`로 작업 공간을 삭제한다. 배포를 다시 시도하면 두 저장소에서 `latest`를 새로 내려받는다.
+`disableConcurrentBuilds()`는 같은 Jenkins 작업의 동시 배포를 막고 `disableRestartFromStage()`는 중간 단계부터 재시작하는 기능을 끈다. Jenkins는 성공 여부와 관계없이 `deleteDir()`로 작업 공간을 삭제한다. 배포를 다시 시도하면 두 저장소에서 선택한 태그를 새로 내려받는다.

@@ -5,12 +5,14 @@ if [[ ! $PROD_PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( PROD_PORT > 65535 )); then
   echo 'PROD_PORT must be an integer from 1 to 65535' >&2
   exit 1
 fi
-# A plain Pipeline checks out a detached HEAD. Compare with the fetched main.
+# Only the deployment scripts must be checked out from main. The images may be older.
 main=$(git rev-parse --verify refs/remotes/origin/main)
 [[ $(git rev-parse HEAD) == "$main" ]] || { echo 'Expected origin/main' >&2; exit 1; }
 registry=${CONTAINER_REGISTRY:-docker.io}
 [[ $registry =~ ^[a-z0-9][a-z0-9.-]*(:[0-9]+)?$ ]] || { echo 'Invalid CONTAINER_REGISTRY' >&2; exit 1; }
 [[ ${CONTAINER_REPOSITORY:?} =~ ^[a-z0-9][a-z0-9._/-]*$ ]] || { echo 'Invalid CONTAINER_REPOSITORY' >&2; exit 1; }
+tag=${DEPLOY_TAG-latest}
+[[ $tag == latest || $tag == latest-SNAPSHOT ]] || { echo 'Invalid DEPLOY_TAG' >&2; exit 1; }
 
 # Keep secrets out of argv and the tar archive.
 umask 077
@@ -55,7 +57,7 @@ esac
 unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
 {
   printf '%s\n' "$recovery" "$SMOKE_TEST" "$database_url" "$payload"
-  printf '%s\n' "$registry/$CONTAINER_REPOSITORY" "$main"
+  printf '%s\n' "$registry/$CONTAINER_REPOSITORY" "$tag"
   tar -cf - deploy/{compose.yaml,deploy.sh,volume.sh,pull-latest.sh,image-labels.sh,version.mjs,smoke.mjs} -C "$config" "${settings[@]}"
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
@@ -72,7 +74,7 @@ unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
       IFS= read -r database_url
       IFS= read -r payload
       IFS= read -r repository
-      IFS= read -r revision
+      IFS= read -r tag
       tar -xf -
-      printf "%s\n" "$database_url" "$payload" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins "$smoke_test" "$repository" "$revision"
+      printf "%s\n" "$database_url" "$payload" | RECOVERY="$recovery" bash deploy/deploy.sh --jenkins "$smoke_test" "$repository" "$tag"
     '

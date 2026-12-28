@@ -38,12 +38,17 @@ case "$1" in
     esac ;;
   pull)
     case "$2" in
-      *-app:latest) printf 'Digest: sha256:%064d\n' 1 ;;
-      *-codex:latest)
-        if [[ ${FAIL:-} == pull ]]; then exit 1; fi
-        if [[ ${FAIL:-} != digest ]]; then printf 'Digest: sha256:%064d\n' 2; fi ;;
+      *-app:latest) digest=1 ;;
+      *-codex:latest) digest=2 ;;
+      *-app:latest-SNAPSHOT) digest=3 ;;
+      *-codex:latest-SNAPSHOT) digest=4 ;;
       *) exit 1 ;;
-    esac ;;
+    esac
+    if [[ $2 == *-codex:* ]]; then
+      if [[ ${FAIL:-} == pull ]]; then exit 1; fi
+      if [[ ${FAIL:-} == digest ]]; then exit 0; fi
+    fi
+    printf 'Digest: sha256:%064d\n' "$digest" ;;
   image)
     case "$2" in
       inspect)
@@ -51,7 +56,7 @@ case "$1" in
         [[ $5 == *@sha256:* || $5 == sha256:partial ]] || exit 1
         tag=$IMAGE_TAG revision=$IMAGE_REVISION build=$IMAGE_BUILD
         case "${FAIL:-}" in
-          stale) revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+          revision) if [[ $5 == *-codex@* ]]; then revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi ;;
           missing) build= ;;
           invalid) tag=latest ;;
           different) if [[ $5 == *-codex@* ]]; then tag=1.2.4; fi ;;
@@ -65,6 +70,7 @@ case "$1" in
   push)
     if [[ ${FAIL:-} == codex && $2 == *-codex:"$IMAGE_TAG" ]]; then exit 1; fi
     if [[ ${FAIL:-} == latest && $2 == *:latest ]]; then exit 1; fi
+    if [[ ${FAIL:-} == latest-SNAPSHOT && $2 == *-codex:latest-SNAPSHOT ]]; then exit 1; fi
     if [[ ${FAIL:-} != no_digest || $2 != *-codex:* ]]; then printf 'tag: digest: sha256:%064d size: 42\n' 0; fi
     if [[ ${FAIL:-} == push ]]; then exit 1; fi
     ;;
@@ -153,7 +159,7 @@ export IMAGE_PREFIX=ci IMAGE_TAG=1.2.3-rc.1 IMAGE_REVISION=123456789012345678901
     if IMAGE_TAG="$tag" bash deploy/prepare-version.sh; then exit 1; fi
   done
 )
-for invalid in latest v1.2.3 01.2.3 1.2 1.2.3-01 1.2.3-rc..1 1.2.3+meta $'1.2.3\nother' "1.2.3-a$(printf '%0122d' 1)"; do
+for invalid in latest latest-SNAPSHOT v1.2.3 01.2.3 1.2 1.2.3-01 1.2.3-rc..1 1.2.3+meta $'1.2.3\nother' "1.2.3-a$(printf '%0122d' 1)"; do
   if IMAGE_TAG="$invalid" sh deploy/publish.sh; then exit 1; fi
 done
 if CONTAINER_REGISTRY=https://example.org sh deploy/publish.sh; then exit 1; fi
@@ -171,19 +177,28 @@ if grep -Eq '^(tag|push) ' host/log; then exit 1; fi
   export IMAGE_TAG=1.2.44-SNAPSHOT FAIL=existing-app
   : > host/log
   sh deploy/publish.sh --check
+  [[ ! -s host/log ]]
   sh deploy/publish.sh
   sh deploy/publish.sh
   for image in app codex; do
-    [[ $(grep -Fxc "push example.org:5000/org/docs-$image:$IMAGE_TAG" host/log) == 2 ]]
+    repo="example.org:5000/org/docs-$image"
+    [[ $(grep -Fxc "push $repo:$IMAGE_TAG" host/log) == 2 ]]
+    [[ $(grep -Fxc "tag $repo:$IMAGE_TAG $repo:latest-SNAPSHOT" host/log) == 2 ]]
+    [[ $(grep -Fxc "push $repo:latest-SNAPSHOT" host/log) == 2 ]]
   done
-  if grep -Eq ':latest|^buildx ' host/log; then exit 1; fi
+  if grep -Eq ':latest$|^buildx ' host/log; then exit 1; fi
   [[ $(head -1 deploy/images.env) == "# $IMAGE_TAG" && $(grep -c '@sha256:' deploy/images.env) == 2 ]]
   rm deploy/images.env
 )
+: > host/log
 if FAIL=push sh deploy/publish.sh; then exit 1; fi
 if FAIL=codex sh deploy/publish.sh; then exit 1; fi
 if FAIL=no_digest sh deploy/publish.sh; then exit 1; fi
+if IMAGE_TAG=1.2.44-SNAPSHOT FAIL=no_digest sh deploy/publish.sh; then exit 1; fi
 if grep -q ':latest' host/log; then exit 1; fi
+if FAIL=latest-SNAPSHOT sh deploy/publish.sh; then exit 1; fi
+if grep -q ':latest$' host/log; then exit 1; fi
+[[ ! -e deploy/images.env ]]
 if FAIL=latest sh deploy/publish.sh; then exit 1; fi
 [[ ! -e deploy/images.env ]]
 : > host/log
@@ -202,8 +217,10 @@ for image in app codex; do
   repo="docker.io/org/docs-hunter-$image"
   grep -Fxq "tag ci-$image:$IMAGE_TAG $repo:$IMAGE_TAG" host/log
   grep -Fxq "push $repo:$IMAGE_TAG" host/log
-  grep -Fxq "tag $repo:$IMAGE_TAG $repo:latest" host/log
-  grep -Fxq "push $repo:latest" host/log
+  for tag in latest latest-SNAPSHOT; do
+    grep -Fxq "tag $repo:$IMAGE_TAG $repo:$tag" host/log
+    grep -Fxq "push $repo:$tag" host/log
+  done
   grep -Fxq "${image^^}_IMAGE=$repo@sha256:$(printf '%064d' 0)" deploy/images.env
 done
 # Clean up past and partial builds without touching production or manual tags.
@@ -280,10 +297,11 @@ FAIL=smoke reject
 [[ $(grep -c 'run --rm' host/log) == 3 && $(grep -c 'up -d --no-deps' host/log) == 4 ]]
 [[ $(tail -1 host/log) == *"$previous/compose.yaml"* && $(readlink host/current) == "$previous" ]]
 # Exercise the actual remote command with a local SSH stand-in.
+export TEST_MAIN=$IMAGE_REVISION
 cat > git <<'GIT'
 #!/usr/bin/env bash
-if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-$IMAGE_REVISION}"
-else echo "$IMAGE_REVISION"; fi
+if [[ $* == 'rev-parse HEAD' ]]; then echo "${TEST_HEAD:-$TEST_MAIN}"
+else echo "$TEST_MAIN"; fi
 GIT
 cat > ssh <<'SSH'
 #!/usr/bin/env bash
@@ -297,9 +315,9 @@ TMPDIR="$RELEASE_ROOT/tmp" sh -c "${!#}"
 SSH
 chmod +x git ssh
 mkdir host/tmp
-# The deployment host pulls latest without a local CI artifact.
+# The deployment host pulls the selected tag without a local CI artifact.
 mv deploy/images.env manual.env
-unset CONTAINER_REGISTRY
+unset CONTAINER_REGISTRY DEPLOY_TAG
 export CONTAINER_REPOSITORY=org/docs-hunter
 export PROD_USER=deploy PROD_HOST=prod.example.org PROD_PORT=2222 PROD_KEY=key PROD_KNOWN_HOSTS=known_hosts
 : > host/log
@@ -309,7 +327,7 @@ export WEB_URL=https://web.test
 export SMOKE_PROJECT=smoke-test SMOKE_TOKEN='secret-$token' EXPECT_URL=$WEB_URL/mcp
 unset SMOKE_MCP_URL
 export POSTGRES_USER='test@user' POSTGRES_PASSWORD='p@ss:/$#%'
-if POSTGRES_PASSWORD= bash deploy/production.sh 2>error; then exit 1; fi
+if POSTGRES_PASSWORD='' bash deploy/production.sh 2>error; then exit 1; fi
 grep -q POSTGRES_PASSWORD error
 if POSTGRES_HOST='host/db' bash deploy/production.sh 2>error; then exit 1; fi
 grep -q POSTGRES_HOST error
@@ -325,25 +343,52 @@ for invalid in 'CODEX_HOME=/' 'CODEX_UID=0' 'CODEX_GID=-1' 'WEB_URL=http://web.t
   if env "$invalid" bash deploy/production.sh 2>error; then exit 1; fi
   grep -q "${invalid%%=*}" error
 done
-if PROD_HOST= bash deploy/production.sh 2>error; then exit 1; fi
+if PROD_HOST='' bash deploy/production.sh 2>error; then exit 1; fi
 grep -q PROD_HOST error
 if TEST_HEAD=other bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REPOSITORY=org/docs:tag bash deploy/production.sh; then exit 1; fi
 if CONTAINER_REGISTRY=https://example.org bash deploy/production.sh; then exit 1; fi
-[[ ! -s host/log ]]
-for failure in pull digest missing invalid stale different mixed; do
-  : > host/log
-  if FAIL=$failure bash deploy/production.sh >output 2>&1; then exit 1; fi
-  [[ $(readlink host/current) == "$previous" ]]
-  if grep -q '^compose ' host/log; then exit 1; fi
+for invalid in '' 1.2.3 latest-snapshot $'latest\nother'; do
+  if DEPLOY_TAG="$invalid" bash deploy/production.sh 2>error; then exit 1; fi
+  grep -q DEPLOY_TAG error
+  if bash deploy/pull-latest.sh docker.io/org/docs "$invalid" 2>error; then exit 1; fi
 done
-grep -q 'Mismatched latest images' output
+[[ ! -s host/log ]]
+for tag in latest latest-SNAPSHOT; do
+  for failure in pull digest missing invalid revision different mixed; do
+    : > host/log
+    if DEPLOY_TAG=$tag FAIL=$failure bash deploy/production.sh >output 2>&1; then exit 1; fi
+    [[ $(readlink host/current) == "$previous" ]]
+    if grep -q '^compose ' host/log; then exit 1; fi
+  done
+  grep -Fq "Mismatched $tag images" output
+done
+if IMAGE_TAG=1.2.4-SNAPSHOT bash deploy/production.sh >output 2>&1; then exit 1; fi
+grep -q 'Refusing SNAPSHOT image' output
+[[ $(readlink host/current) == "$previous" ]]
 if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
 grep -q 'Restoring ' output
 if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
 [[ $(readlink host/current) == "$previous" && -z $(ls -A host/tmp) ]]
+# The inclusive tag may point to either kind of build. Pin both actual digests.
+for version in 1.2.4 1.2.5-SNAPSHOT; do
+  : > host/log
+  IMAGE_TAG=$version DEPLOY_TAG=latest-SNAPSHOT bash deploy/production.sh
+  diff -u - <(grep '^pull ' host/log) <<EOF
+pull docker.io/org/docs-hunter-app:latest-SNAPSHOT
+pull docker.io/org/docs-hunter-codex:latest-SNAPSHOT
+EOF
+  diff -u - host/current/images.env <<EOF
+# $version
+APP_IMAGE=docker.io/org/docs-hunter-app@sha256:$(printf '%064d' 3)
+CODEX_IMAGE=docker.io/org/docs-hunter-codex@sha256:$(printf '%064d' 4)
+EOF
+  [[ $(tail -1 host/log) == smoke ]]
+done
+# The latest regular release may predate a snapshot on main.
+previous=$(readlink host/current)
 : > host/log
-bash deploy/production.sh
+IMAGE_REVISION=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb bash deploy/production.sh
 [[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
 if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
 [[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]

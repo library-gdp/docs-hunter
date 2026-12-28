@@ -71,12 +71,13 @@ CI는 프로젝트와 MCP 서버에 같은 버전을 적용한다. [검증과 �
 
 | 버전 예시 | 같은 버전 재빌드 | 두 이미지에 게시하는 태그 |
 | --- | --- | --- |
-| `1.2.3` | 차단 | `1.2.3`, `latest` |
-| `1.2.3-rc.1` | 차단 | `1.2.3-rc.1`, `latest` |
-| `1.2.44-SNAPSHOT` | 허용 | `1.2.44-SNAPSHOT` |
+| `1.2.3` | 차단 | `1.2.3`, `latest`, `latest-SNAPSHOT` |
+| `1.2.3-rc.1` | 차단 | `1.2.3-rc.1`, `latest`, `latest-SNAPSHOT` |
+| `1.2.44-SNAPSHOT` | 허용 | `1.2.44-SNAPSHOT`, `latest-SNAPSHOT` |
 
-[Jenkins](deploy/README.md#jenkins-준비)에서 [운영 배포](deploy/README.md#운영-배포-절차)를 실행하면 운영 호스트가 두 이미지의 `latest`를 내려받는다.
-두 이미지가 현재 `main`의 같은 CI 빌드인지 확인하고 해당 다이제스트로 서비스를 갱신한다.
+[Jenkins 운영 배포](deploy/README.md#운영-배포-절차)에서 `USE_LATEST_SNAPSHOT`을 해제하면 최근에 게시한 일반 버전(`latest`)을 배포한다.
+선택하면 스냅샷을 포함해 가장 최근에 게시한 빌드(`latest-SNAPSHOT`)를 배포한다.
+앱과 Codex가 같은 CI 빌드인지 확인하고 두 이미지의 다이제스트를 고정한다. 이미지가 현재 `main`보다 이전 커밋이어도 배포할 수 있다.
 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
 Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를
