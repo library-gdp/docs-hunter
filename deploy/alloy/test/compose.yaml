@@ -17,14 +17,13 @@ services:
   ignored:
     <<: *fixture
     command: [node, /fixture/emit.mjs, ignored]
-  proxy:
+  verifier:
     <<: *fixture
-    command: [node, /fixture/proxy.mjs]
-    volumes:
-      - ./test:/fixture:ro
-      - ./tls:/tls:ro
+    networks: [app-services]
+    entrypoint: [node, /fixture/verify.mjs]
   loki:
     image: grafana/loki:3.7.11
+    networks: [app-services]
     command:
       - -config.file=/etc/loki/local-config.yaml
       - -reporting.enabled=false
@@ -34,10 +33,10 @@ services:
       - -validation.enforced-labels=service_name
       - -validation.enforced-labels=host
       - -validation.max-label-names-per-series=3
-  alloy:
-    volumes:
-      - ./tls/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
 
 networks:
   default:
     internal: true
+  # Preserve the external network contract without joining the host's app-services.
+  app-services:
+    name: ${ALLOY_TEST_NETWORK:?required}
