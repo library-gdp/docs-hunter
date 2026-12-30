@@ -37,3 +37,9 @@ test-results/
 .env.local
 .env.*.local
 /deploy/images.env
+
+# Grafana Alloy credentials and local test output
+/deploy/alloy/secrets/
+/deploy/alloy/*.crt
+/deploy/alloy/*.key
+/deploy/alloy/*.log

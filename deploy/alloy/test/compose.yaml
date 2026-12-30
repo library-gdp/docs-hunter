@@ -1,0 +1,43 @@
+# Disposable overlay used only by test.sh. Relative paths resolve in its temporary directory.
+x-fixture: &fixture
+  image: node:24.20.0-bookworm-slim
+  volumes:
+    - ./test:/fixture:ro
+
+services:
+  app:
+    <<: *fixture
+    command: [node, /fixture/emit.mjs, app]
+  worker:
+    <<: *fixture
+    command: [node, /fixture/emit.mjs, worker]
+  codex:
+    <<: *fixture
+    command: [node, /fixture/emit.mjs, codex]
+  ignored:
+    <<: *fixture
+    command: [node, /fixture/emit.mjs, ignored]
+  proxy:
+    <<: *fixture
+    command: [node, /fixture/proxy.mjs]
+    volumes:
+      - ./test:/fixture:ro
+      - ./tls:/tls:ro
+  loki:
+    image: grafana/loki:3.7.11
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+      - -reporting.enabled=false
+      - -validation.discover-service-name=
+      - -validation.enforced-labels=environment
+      - -validation.enforced-labels=project
+      - -validation.enforced-labels=service_name
+      - -validation.enforced-labels=host
+      - -validation.max-label-names-per-series=3
+  alloy:
+    volumes:
+      - ./tls/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
+
+networks:
+  default:
+    internal: true

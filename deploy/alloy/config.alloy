@@ -1,0 +1,86 @@
+discovery.docker "docs_hunter" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "15s"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("LOG_PROJECT")]
+  }
+}
+
+discovery.relabel "services" {
+  targets = discovery.docker.docs_hunter.targets
+
+  // Fail closed for missing labels. Compose run uses the app service for migrations.
+  rule {
+    source_labels = [
+      "__meta_docker_container_label_com_docker_compose_service",
+      "__meta_docker_container_label_com_docker_compose_oneoff",
+    ]
+    regex  = "(app|worker|codex);(?i:false)"
+    action = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service_name"
+  }
+
+  rule {
+    action = "labelkeep"
+    regex  = "__meta_docker_container_id|service_name"
+  }
+}
+
+loki.source.docker "services" {
+  host    = "unix:///var/run/docker.sock"
+  targets = discovery.relabel.services.output
+  labels  = {
+    environment = sys.env("LOG_ENVIRONMENT"),
+    project     = sys.env("LOG_PROJECT"),
+    host        = sys.env("LOG_HOST"),
+  }
+  forward_to = [loki.process.application.receiver]
+}
+
+loki.process "application" {
+  // Only the ordered records produced by packages/data/src/log.ts are public.
+  // Drop unknown fields, framework output, CLI traces and raw error messages.
+  stage.match {
+    selector = "{project=~\".+\"} !~ `" +
+      `^[{]"level":"(info|warn|error)","event":"(` +
+      `document[.]accepted|mcp[.](rejected|failed|exited)|web[.]exited|gateway[.](response|failed|exited)|` +
+      `auth[.]cleanup_failed|database[.]unavailable|worker[.](start_failed|step_failed)|` +
+      `render[.](claimed|dispatched|dispatch_unknown|started|timing|ready|retry|failed|cleanup_failed|session_failed|observation_failed))"` +
+      `(,"jobId":"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")?(,"provider":"(codex|mock)")?(,"number":[1-9][0-9]*)?` +
+      `(,"code":"(INVALID_PROJECT|INVALID_INPUT|FORBIDDEN|TASK_NAME_CONFLICT|CONTENT_TOO_LARGE|REQUEST_CONFLICT|` +
+      `RENDER_TIMEOUT|PROVIDER_UNAVAILABLE|PROVIDER_REJECTED|INVALID_OUTPUT|UNSAFE_HTML|LEASE_EXPIRED|CLEANUP_FAILED|CLEANUP_TIMEOUT)")?` +
+      `(,"waitMs":[0-9]+)?(,"durationMs":[0-9]+)?(,"openMs":[0-9]+)?(,"runTurnMs":[0-9]+)?(,"cleanupMs":[0-9]+)?` +
+      `(,"status":[1-5][0-9]{2})?[}]$` + "`"
+    action              = "drop"
+    drop_counter_reason = "unexpected_application_log"
+  }
+
+  forward_to = [loki.relabel.shared.receiver]
+}
+
+loki.relabel "shared" {
+  rule {
+    action = "labelkeep"
+    regex  = "environment|project|service_name|host"
+  }
+
+  forward_to = [loki.write.shared.receiver]
+}
+
+loki.write "shared" {
+  endpoint {
+    url              = sys.env("LOKI_PUSH_URL")
+    follow_redirects = false
+
+    basic_auth {
+      username      = sys.env("PUSH_USER")
+      password_file = "/run/secrets/push-password"
+    }
+  }
+}

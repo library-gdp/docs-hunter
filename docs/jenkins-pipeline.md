@@ -14,7 +14,7 @@
 
 1. [package.json](../package.json)의 Node와 pnpm 버전을 사용한다. Corepack으로 pnpm을 활성화하고 `pnpm install --frozen-lockfile`로 의존성을 설치한다. 인수 테스트에 고정된 Playwright 버전에 맞춰 Chromium과 시스템 의존성을 설치한다.
 2. [deploy/test.sh](../deploy/test.sh)가 두 공용 태그의 게시와 선택, 호스트 Node.js 없이 진행하는 일반 배포, 다이제스트 고정, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
-3. [deploy/check.sh](../deploy/check.sh)가 [Compose 설정 검사](../deploy/compose-test.mjs)와 타입 검사를 실행한다. 임시 PostgreSQL 17 컨테이너의 접속 주소를 `TEST_DATABASE_URL`로 전달해 `pnpm test`를 실행하고 종료 시 DB 컨테이너를 정리한다.
+3. [deploy/check.sh](../deploy/check.sh)가 [Compose 설정 검사](../deploy/compose-test.mjs)와 타입 검사를 실행한다. [Alloy](../deploy/alloy/README.md)는 예제 환경을 사용해 별도 Compose 프로젝트의 마운트, 네트워크와 자격 증명 범위를 확인한다. Jenkins의 릴리스 교체 및 복구 대상은 기존 세 서비스다. 임시 PostgreSQL 17 컨테이너의 접속 주소를 `TEST_DATABASE_URL`로 전달해 `pnpm test`를 실행하고 종료 시 DB 컨테이너를 정리한다.
 
 ### Images
 
