@@ -7,6 +7,7 @@ import { Pool } from "pg";
 import { expect, it, vi } from "vitest";
 import { DocumentService, provisionProject } from "@hunter/data";
 import { Queue } from "../../worker/src/queue";
+import { finishBatch } from "../src/results";
 import { writeSession } from "../src/codex";
 import manifest from "../../../package.json" with { type: "json" };
 
@@ -35,6 +36,8 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
       content: "raw-" + requestId, directoryPath: ["한글"],
     });
     const receipts = [await submit("a"), await submit("b")];
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await new Queue(db, 3).dispatch({
       name: "codex", async ready() { return true; }, async cleanup() {},
       async dispatch(batch) {
@@ -58,13 +61,24 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
           service.version(actor, { projectId, documentId, versionId })));
         expect((await versions()).map(v => v.status).sort()).toEqual(["ready", "rendering"]);
         await finish(1, "<script>bad</script>");
+        await finishBatch(db, batch, new AbortController().signal, 1337);
         expect(await versions()).toEqual(expect.arrayContaining([
           expect.objectContaining({ status: "ready", html: "<p>first</p>" }),
           expect.objectContaining({ status: "failed", errorCode: "UNSAFE_HTML", html: null }),
         ]));
       },
     });
+    const logs = [...info.mock.calls, ...error.mock.calls].map(([line]) => JSON.parse(line));
+    const outcomes = logs.filter(x => ["render.ready", "render.failed"].includes(x.event));
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes.map(x => x.jobId).sort()).toEqual(receipts.map(r => r.jobId).sort());
+    expect(outcomes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: "render.ready", durationMs: 1337, number: 1 }),
+      expect.objectContaining({ event: "render.failed", code: "UNSAFE_HTML", level: "error" }),
+    ]));
+    expect(JSON.stringify(logs)).not.toMatch(/한글|raw-|<script>|postgres:|first|overwrite/);
   } finally {
+    vi.restoreAllMocks();
     await client.close();
     await db.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
     await db.end();

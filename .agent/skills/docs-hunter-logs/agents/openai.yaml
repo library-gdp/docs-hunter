@@ -1,0 +1,4 @@
+interface:
+  display_name: "docs-hunter 애플리케이션 로그"
+  short_description: "작업 ID로 접수·배정·렌더링 로그를 추적하고 오류를 진단합니다"
+  default_prompt: "$docs-hunter-logs 스킬로 이 작업의 로그를 분석해 지연 원인과 처리 결과를 알려 주세요."

@@ -353,13 +353,14 @@ grep -q 'Restoring ' output
 if grep -Eq 'p@ss|p%40ss' output host/log; then exit 1; fi
 [[ $(readlink host/current) == "$previous" && -z $(ls -A host/tmp) ]]
 # Jenkins still has Node, but its non-interactive SSH session may not.
-mkdir host/bin
+# Keep the mock Docker script (containing fixture passwords) outside the release leak scan.
+mkdir no-node
 for tool in sh bash awk chmod cp docker flock grep ln mktemp mv readlink rm tar wc; do
-  ln -s "$(command -v "$tool")" "host/bin/$tool"
+  ln -s "$(command -v "$tool")" "no-node/$tool"
 done
 for tag in latest latest-SNAPSHOT; do
   : > host/log
-  REMOTE_PATH="$RELEASE_ROOT/bin" SMOKE_TEST=false DEPLOY_TAG=$tag bash deploy/production.sh
+  REMOTE_PATH="$temp/no-node" SMOKE_TEST=false DEPLOY_TAG=$tag bash deploy/production.sh
   diff -u - <(grep '^pull ' host/log) <<EOF
 pull docker.io/org/docs-hunter-app:$tag
 pull docker.io/org/docs-hunter-codex:$tag
@@ -537,6 +538,7 @@ global.fetch = async (url, init) => {
 }
 MOCK
 export SMOKE_TOKEN=test SMOKE_PROJECT=test SMOKE_MCP_URL=https://example.org/mcp
-RENDER_STATUS=ready node --import ./mock.mjs deploy/smoke.mjs
+RENDER_STATUS=ready node --import ./mock.mjs deploy/smoke.mjs > output
+grep -Fxq "Submitted job j" output
 if RENDER_STATUS=failed node --import ./mock.mjs deploy/smoke.mjs 2>/dev/null; then exit 1; fi
 echo 'Offline release tests passed'

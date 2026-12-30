@@ -1,3 +1,4 @@
+import { log } from './packages/data/src/log.ts'
 import { readFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { createRequire } from 'node:module'
@@ -25,6 +26,13 @@ if (process.argv[2] === '--check') {
       res.writeHead(404).end()
       return
     }
+    const started = performance.now()
+    res.once('close', () => {
+      const durationMs = performance.now() - started
+      const status = res.headersSent ? res.statusCode : undefined
+      if (!res.writableFinished || res.statusCode >= 500) log('gateway.failed', { status, durationMs })
+      else if (path === '/mcp') log('gateway.response', { status, durationMs })
+    })
     const port = mcpPaths.has(path) ? mcp.port : 3000
     const upstream = request({
       hostname: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers,

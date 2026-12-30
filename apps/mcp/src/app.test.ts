@@ -88,6 +88,26 @@ it('serves an SDK client over HTTP and extends only successful authenticated req
     await expect(client.callTool(params)).rejects.toMatchObject({ code: 403 })
     expect(touch).not.toHaveBeenCalled()
 
+    const jobId = crypto.randomUUID()
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const uploadTool = vi.spyOn(documents, 'upload_document').mockResolvedValueOnce({
+        projectId: 'p', documentId: 'd', versionId: 'v', jobId, kind: 'source', status: 'queued',
+        directoryPath: ['private'], url: 'https://docs.example/private',
+      }).mockRejectedValueOnce(Error('postgres://private'))
+      const call = () => client.callTool({ name: 'upload_document', arguments: { ...upload, requestId: 'private' } })
+      await call()
+      await expect(call()).rejects.toThrow()
+      expect(uploadTool).toHaveBeenCalledTimes(2)
+      expect(info).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ level: 'info', event: 'document.accepted', jobId }))
+      expect(error).toHaveBeenCalledExactlyOnceWith('{"level":"error","event":"mcp.failed"}')
+    } finally {
+      info.mockRestore()
+      error.mockRestore()
+      touch.mockClear()
+    }
+
     const version = { status: 'failed', format: 'markdown', content: '# text\n', html: 'hidden' }
     const read = vi.spyOn(documents, 'version').mockResolvedValue(version as Version)
     const base = 'docs-hunter://projects/p/documents/d/versions/v/'

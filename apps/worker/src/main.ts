@@ -1,3 +1,4 @@
+import { log } from "@hunter/data/log";
 import { createGatewayProvider } from "./gateway";
 import { serve } from "./service";
 
@@ -7,6 +8,6 @@ try {
     [{ name: "mock", async cleanup() {} }],
   );
 } catch {
-  console.error("WORKER_START_FAILED");
+  log("worker.start_failed");
   process.exitCode = 1;
 }
