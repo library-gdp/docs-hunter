@@ -88,7 +88,7 @@ for (const service of [mock.app, mock.worker]) {
   assert.equal(service.depends_on.db.condition, 'service_healthy')
 }
 
-// The collector has a separate lifecycle and never receives application secrets.
+// The collector reaches Loki on the existing network without proxy credentials.
 const collector = JSON.parse(execFileSync('docker', [
   'compose', '--env-file', 'deploy/alloy/.env.example', '-f', 'deploy/alloy/compose.yaml',
   'config', '--format', 'json',
@@ -96,15 +96,17 @@ const collector = JSON.parse(execFileSync('docker', [
 const { alloy } = collector.services
 assert.deepEqual(Object.keys(collector.services), ['alloy'])
 assert.equal(collector.name, 'docs-hunter-alloy')
-assert.deepEqual(Object.keys(collector.networks), ['default'])
-assert.ok(!collector.networks.default.external)
+assert.deepEqual(Object.keys(alloy.networks), ['app-services'])
+assert.equal(collector.networks['app-services'].name, 'app-services')
+assert.equal(collector.networks['app-services'].external, true)
 assert.equal(alloy.ports, undefined)
 assert.equal(alloy.environment.LOG_PROJECT, 'docs-hunter')
+assert.equal(alloy.environment.LOKI_PUSH_URL, 'http://loki:3100/loki/api/v1/push')
 assert.deepEqual(Object.keys(alloy.environment).sort(), [
-  'LOG_ENVIRONMENT', 'LOG_HOST', 'LOG_PROJECT', 'LOKI_PUSH_URL', 'PUSH_USER',
+  'LOG_ENVIRONMENT', 'LOG_HOST', 'LOG_PROJECT', 'LOKI_PUSH_URL',
 ])
-assert.deepEqual(alloy.secrets.map(secret => secret.source), ['push-password'])
-assert.equal(collector.secrets['push-password'].file, resolve('deploy/alloy/secrets/push-password'))
+assert.equal(alloy.secrets, undefined)
+assert.equal(collector.secrets, undefined)
 assert.deepEqual(alloy.volumes.map(v => v.target).sort(), [
   '/etc/alloy/config.alloy', '/etc/alloy/entrypoint.sh', '/var/lib/alloy/data', '/var/run/docker.sock',
 ])

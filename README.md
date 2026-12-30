@@ -66,7 +66,8 @@ deploy/compose-test.sh
 ## 운영 Compose
 
 앱, 워커와 Codex의 JSON 로그는 [작업 로그 설계](docs/rendering.md#작업-로그)를 따른다.
-공용 Loki에 전송하려면 운영 호스트에 [Grafana Alloy](deploy/alloy/README.md)를 한 번 설치한다.
+같은 Docker 호스트의 공용 Loki로 전송하려면 [Grafana Alloy](deploy/alloy/README.md)를 별도로 설치한다.
+Alloy는 기존 `app-services` 네트워크에서 `loki:3100`으로 직접 전송한다.
 [docs-hunter-logs 스킬](.agent/skills/docs-hunter-logs/SKILL.md)로 업로드 응답 또는 스모크 테스트의
 `jobId`를 따라 접수부터 재시도와 게시 결과까지 확인할 수 있다.
 

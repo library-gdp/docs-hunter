@@ -128,7 +128,7 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 
 ### 운영 파일과 사전 준비
 
-공용 Loki에 로그를 전송할 때는 [Grafana Alloy 운영 안내](alloy/README.md)를 따른다. 수집기는 운영 호스트의 별도 Compose 프로젝트로 관리한다. Jenkins 배포에 수집 계정과 Docker 소켓을 추가하지 않는다. 일반 배포에서 스모크를 켜면 `Submitted job` 뒤의 작업 ID로 세 서비스의 처리 과정을 조회할 수 있다.
+같은 Docker 호스트의 공용 Loki에 로그를 전송할 때는 [Grafana Alloy 운영 안내](alloy/README.md)를 따른다. 수집기는 별도 Compose 프로젝트로 직접 설치하며 `app-services`에서 `loki:3100`으로 연결한다. Jenkins가 수집기를 설치하거나 갱신하지 않는다. 일반 배포에서 스모크를 켜면 `Submitted job` 뒤의 작업 ID로 세 서비스의 처리 과정을 조회할 수 있다.
 
 [서버 Codex 로그인](../README.md#운영-compose)은 운영 호스트의 전용 계정으로 유지한다. Jenkins는 [기본 YAML](../docs-hunter.yaml)의 `auth.web`만 `WEB_URL`로 교체한다. OAuth 발급자는 이 주소를 그대로 사용하고 MCP와 스모크 검사는 여기에 `/mcp`를 붙인다. 기존 `AUTH_ISSUER`, `MCP_URL`, `SMOKE_MCP_URL`은 사용하지 않으므로 Folder Properties에서 삭제해도 된다. 각 릴리스에 이 YAML과 Codex 경로·UID·GID가 담긴 `production.env`를 저장한다. YAML은 컨테이너 사용자가 읽을 수 있도록 0644로 두며 상위 릴리스 디렉터리는 0700이다. DB 접속 문자열과 스모크 토큰은 파일에 기록하지 않는다.
 

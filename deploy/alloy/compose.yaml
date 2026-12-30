@@ -12,11 +12,10 @@ services:
       - /etc/alloy/config.alloy
     environment:
       LOKI_PUSH_URL: ${LOKI_PUSH_URL:?LOKI_PUSH_URL is required}
-      PUSH_USER: ${PUSH_USER:?PUSH_USER is required}
       LOG_ENVIRONMENT: ${LOG_ENVIRONMENT:?LOG_ENVIRONMENT is required}
       LOG_PROJECT: ${LOG_PROJECT:?LOG_PROJECT is required}
       LOG_HOST: ${LOG_HOST:?LOG_HOST is required}
-    secrets: [push-password]
+    networks: [app-services]
     volumes:
       - ./entrypoint.sh:/etc/alloy/entrypoint.sh:ro
       - ./config.alloy:/etc/alloy/config.alloy:ro
@@ -29,9 +28,9 @@ services:
       - alloy-data:/var/lib/alloy/data
     security_opt: ["no-new-privileges:true"]
 
-secrets:
-  push-password:
-    file: ./secrets/push-password
+networks:
+  app-services:
+    external: true
 
 volumes:
   alloy-data: {}

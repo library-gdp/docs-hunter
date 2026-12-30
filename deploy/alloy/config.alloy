@@ -77,10 +77,5 @@ loki.write "shared" {
   endpoint {
     url              = sys.env("LOKI_PUSH_URL")
     follow_redirects = false
-
-    basic_auth {
-      username      = sys.env("PUSH_USER")
-      password_file = "/run/secrets/push-password"
-    }
   }
 }
