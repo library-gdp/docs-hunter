@@ -36,6 +36,7 @@ const receipt = await tool('upload_document', {
 })
 const { jobId, versionId } = receipt
 assert(jobId && versionId)
+console.log('Submitted job', jobId)
 for (;;) {
   const status = await tool('get_render_status', { jobId })
   assert.equal(status.versionId, versionId)

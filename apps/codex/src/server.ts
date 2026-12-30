@@ -1,3 +1,4 @@
+import { log } from "@hunter/data/log";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { boundedCleanup, renderRequest, type Batch, type CleanupError } from "@hunter/renderer";
 import { z } from "zod";
@@ -62,7 +63,7 @@ export function gateway(sessions: Sessions) {
       try {
         await sessions.run(batch, stop.signal);
       } catch {
-        console.error("SESSION_FAILED");
+        log("render.session_failed");
       } finally {
         clearTimeout(timer);
       }
@@ -71,7 +72,7 @@ export function gateway(sessions: Sessions) {
         active.delete(id);
         remember(id);
       }
-      if (cleanup) console.error(cleanup);
+      if (cleanup) log("render.cleanup_failed", { code: cleanup });
       return cleanup;
     });
     const session = { stop, done };

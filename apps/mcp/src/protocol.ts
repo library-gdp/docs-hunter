@@ -1,4 +1,5 @@
 import { DataError, schemas, type DocumentService, type Identity } from '@hunter/data'
+import { log } from '@hunter/data/log'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema, ErrorCode, GetPromptRequestSchema, ListPromptsRequestSchema,
@@ -59,6 +60,8 @@ export function protocol(documents: Documents, identity: Identity, deny: () => v
   })
 
   function failure(error: unknown): never {
+    if (error instanceof DataError) log('mcp.rejected', { code: error.code })
+    else log('mcp.failed')
     if (error instanceof DataError && error.status === 403) deny()
     throw new McpError(ErrorCode.InternalError, 'REQUEST_FAILED')
   }
@@ -69,12 +72,15 @@ export function protocol(documents: Documents, identity: Identity, deny: () => v
     if (!isTool(name) || params.task) throw new McpError(ErrorCode.InvalidParams, 'INVALID_TOOL')
     try {
       const result = await documents[name](identity, params.arguments)
+      if ((name === 'upload_document' || name === 'upload_workflow_document') && 'jobId' in result)
+        log('document.accepted', { jobId: result.jobId })
       return {
         structuredContent: { ...result },
         content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     } catch (error) {
       if (!(error instanceof DataError) || error.status === 403) failure(error)
+      log('mcp.rejected', { code: error.code })
       return { isError: true, content: [{ type: 'text', text: error.code }] }
     }
   })

@@ -1,10 +1,11 @@
+import { log } from "@hunter/data/log";
 import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { Pool } from "pg";
 import { parse } from "yaml";
 import { z } from "zod";
 import { createRenderer, hourMs, type AgentProvider, type Dispatcher } from "./agent";
-import { processOne, Queue, report } from "./queue";
+import { processOne, Queue } from "./queue";
 
 export function configure(
   yaml: string,
@@ -48,7 +49,7 @@ export async function serve(
     connectionTimeoutMillis: 5000,
     statement_timeout: 5000,
   });
-  db.on("error", () => console.error("DATABASE_UNAVAILABLE"));
+  db.on("error", () => log("database.unavailable"));
   const queue = new Queue(db, maxAttempts, timeoutMs);
   const adapter = providers.get(provider)!;
   const stop = new AbortController();
@@ -56,7 +57,8 @@ export async function serve(
   if ("dispatch" in adapter) {
     step = () => queue.dispatch(adapter);
   } else {
-    const renderer = createRenderer(adapter, timeoutMs, report);
+    const renderer = createRenderer(adapter, timeoutMs, (attempt, timings) =>
+      log("render.timing", { ...attempt, ...timings }));
     step = () => processOne(queue, provider, renderer, stop.signal);
   }
   const shutdown = () => stop.abort();
@@ -68,7 +70,7 @@ export async function serve(
         if (await step()) continue;
       } catch {
         // Never log database or vendor errors containing document data.
-        console.error("WORKER_STEP_FAILED");
+        log("worker.step_failed");
       }
       await wait(500);
     }

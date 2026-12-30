@@ -65,6 +65,10 @@ deploy/compose-test.sh
 
 ## 운영 Compose
 
+앱, 워커와 Codex의 JSON 로그는 [작업 로그 설계](docs/rendering.md#작업-로그)를 따른다.
+[docs-hunter-logs 스킬](.agent/skills/docs-hunter-logs/SKILL.md)로 업로드 응답 또는 스모크 테스트의
+`jobId`를 따라 접수부터 재시도와 게시 결과까지 확인할 수 있다.
+
 [GitHub Actions 설정](deploy/README.md#github-actions-준비) 후 **Actions → CI → Run workflow**에서 `main`을 선택하고 `version`에 새 버전(예: `1.2.3`)을 입력한다.
 CI는 프로젝트와 MCP 서버에 같은 버전을 적용한다. [검증과 인수 테스트](docs/jenkins-pipeline.md)를 통과하면
 루트 및 워크스페이스의 `package.json` 변경을 `main`에 반영하고 앱과 Codex 이미지를 Docker Hub에 게시한다.

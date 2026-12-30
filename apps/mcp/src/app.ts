@@ -1,5 +1,6 @@
 import type { createAuth } from '@hunter/auth'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { log } from '@hunter/data/log'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { protocol, type Documents } from './protocol'
@@ -8,7 +9,10 @@ type Auth = Pick<ReturnType<typeof createAuth>, 'verify' | 'challenge' | 'metada
 
 export function createMcp(auth: Auth, documents: Documents, resource: URL, maxContentBytes: number) {
   const app = new Hono()
-  app.onError((_, c) => c.body(null, 503))
+  app.onError((_, c) => {
+    log('mcp.failed')
+    return c.body(null, 503)
+  })
   app.get('/.well-known/oauth-protected-resource' + resource.pathname, () => auth.metadata())
   // A single UTF-8 byte can occupy six bytes as a JSON Unicode escape.
   const limit = bodyLimit({ maxSize: 6 * maxContentBytes + 65536 })

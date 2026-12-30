@@ -66,6 +66,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       return { ...row, content: await readDocument(reference(row)),
         html: row.status === "ready" ? await readDocument(reference(row, row.attempt)) : null };
     };
+    it("distinguishes a lost acknowledgement from a retry and a final failure", async () => {
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const adapter = { name: "codex", async ready() { return true; }, async cleanup() {},
+        async dispatch(): Promise<void> { throw Error("private upstream error"); } };
+      try {
+        const { id: jobId } = await stateRow();
+        await expect(queue.dispatch(adapter)).rejects.toThrow("private upstream");
+        expect((await state()).status).toBe("rendering");
+        await expire();
+        await queue.recover();
+        await due();
+        await queue.dispatch({ ...adapter, async dispatch() { return "busy" as const; } });
+        expect((await state()).status).toBe("failed");
+        const failures = error.mock.calls.map(([line]) => JSON.parse(line));
+        expect(failures).toMatchObject([
+          { event: "render.dispatch_unknown", jobId, number: 1 },
+          { event: "render.retry", jobId, number: 1, code: "LEASE_EXPIRED" },
+          { event: "render.failed", jobId, number: 2, code: "PROVIDER_UNAVAILABLE" },
+        ]);
+        expect(info.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
+          { event: "render.claimed", jobId, number: 1, waitMs: expect.any(Number) },
+          { event: "render.claimed", jobId, number: 2, waitMs: expect.any(Number) },
+        ]);
+        expect(JSON.stringify([...info.mock.calls, ...error.mock.calls])).not.toMatch(/private|table|a.md/);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
     it("dispatches 73 jobs in eight sessions and skips unexpired work", async () => {
       await db.query(`WITH v AS (
         INSERT INTO versions(document_id,seq,title,format,directory_path)
