@@ -2,7 +2,7 @@
 
 Linux에서 저장소 루트로 이동해 `pnpm install --frozen-lockfile`로 의존성을 설치한 뒤 `bash deploy/test.sh`로 레지스트리, Docker, SSH와 외부 요청을 대체한 오프라인 테스트를 실행한다. 다이제스트 저장, 최초 설치, 미확인 스키마 차단, 마이그레이션 실패 시 갱신 중단, 스모크 실패 시 이전 조합 복구와 실패 반환, 태그 거절, 문서 렌더링 성공과 실패를 검사한다.
 
-`node deploy/compose-test.mjs`는 Docker 데몬이나 로그인 없이 Compose CLI로 포트와 운영 앱의 마운트·권한과 모의 환경의 격리를 확인한다.
+`node deploy/compose-test.mjs`는 Docker 데몬이나 로그인 없이 Compose CLI로 포트와 운영 앱의 마운트·권한과 모의 환경의 격리를 확인한다. 독립 Alloy 구성은 예제 환경으로 검사한다. 실제 전송과 조회는 [격리된 통합 테스트](alloy/README.md#격리된-통합-테스트)에서 확인한다.
 
 ## GitHub Actions 준비
 
@@ -127,6 +127,8 @@ ssh-keygen -F "$target" -f docs-hunter-known_hosts
 운영 호스트에는 Docker, Compose, 읽기 전용 레지스트리 로그인, Bash, GNU coreutils, tar, flock이 필요하다. 작업 공간과 분리된 `/srv/docs-hunter`를 운영 계정만 읽고 쓰게 한다. TLS 프록시는 서비스 도메인의 Host와 경로를 유지해 `127.0.0.1:8870`으로 전달한다. 기존 PostgreSQL의 백업과 가용성은 배포와 별도로 관리한다.
 
 ### 운영 파일과 사전 준비
+
+공용 Loki에 로그를 전송할 때는 [Grafana Alloy 운영 안내](alloy/README.md)를 따른다. 수집기는 운영 호스트의 별도 Compose 프로젝트로 관리한다. Jenkins 배포에 수집 계정과 Docker 소켓을 추가하지 않는다. 일반 배포에서 스모크를 켜면 `Submitted job` 뒤의 작업 ID로 세 서비스의 처리 과정을 조회할 수 있다.
 
 [서버 Codex 로그인](../README.md#운영-compose)은 운영 호스트의 전용 계정으로 유지한다. Jenkins는 [기본 YAML](../docs-hunter.yaml)의 `auth.web`만 `WEB_URL`로 교체한다. OAuth 발급자는 이 주소를 그대로 사용하고 MCP와 스모크 검사는 여기에 `/mcp`를 붙인다. 기존 `AUTH_ISSUER`, `MCP_URL`, `SMOKE_MCP_URL`은 사용하지 않으므로 Folder Properties에서 삭제해도 된다. 각 릴리스에 이 YAML과 Codex 경로·UID·GID가 담긴 `production.env`를 저장한다. YAML은 컨테이너 사용자가 읽을 수 있도록 0644로 두며 상위 릴리스 디렉터리는 0700이다. DB 접속 문자열과 스모크 토큰은 파일에 기록하지 않는다.
 

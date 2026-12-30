@@ -87,3 +87,26 @@ for (const service of [mock.app, mock.worker]) {
   assert.equal(service.environment.DATABASE_URL, 'postgres://hunter:test@db:15432/hunter')
   assert.equal(service.depends_on.db.condition, 'service_healthy')
 }
+
+// The collector has a separate lifecycle and never receives application secrets.
+const collector = JSON.parse(execFileSync('docker', [
+  'compose', '--env-file', 'deploy/alloy/.env.example', '-f', 'deploy/alloy/compose.yaml',
+  'config', '--format', 'json',
+], { env: { PATH: process.env.PATH, HOME: process.env.HOME } }))
+const { alloy } = collector.services
+assert.deepEqual(Object.keys(collector.services), ['alloy'])
+assert.equal(collector.name, 'docs-hunter-alloy')
+assert.deepEqual(Object.keys(collector.networks), ['default'])
+assert.ok(!collector.networks.default.external)
+assert.equal(alloy.ports, undefined)
+assert.equal(alloy.environment.LOG_PROJECT, 'docs-hunter')
+assert.deepEqual(Object.keys(alloy.environment).sort(), [
+  'LOG_ENVIRONMENT', 'LOG_HOST', 'LOG_PROJECT', 'LOKI_PUSH_URL', 'PUSH_USER',
+])
+assert.deepEqual(alloy.secrets.map(secret => secret.source), ['push-password'])
+assert.equal(collector.secrets['push-password'].file, resolve('deploy/alloy/secrets/push-password'))
+assert.deepEqual(alloy.volumes.map(v => v.target).sort(), [
+  '/etc/alloy/config.alloy', '/etc/alloy/entrypoint.sh', '/var/lib/alloy/data', '/var/run/docker.sock',
+])
+assert.ok(alloy.volumes.filter(v => v.type === 'bind').every(v => v.read_only))
+assert.ok(alloy.volumes.some(v => v.source === 'alloy-data' && v.target === '/var/lib/alloy/data'))
