@@ -25,10 +25,13 @@ renderer:
 
 [공통 로그 함수](../packages/data/src/log.ts)는 고정된 이벤트명과 수준, 허용한 필드만 JSON 한 줄로 내보낸다. Docker가 기록한 시각을 사용한다. 일반 이벤트는 표준 출력, 경고와 오류는 표준 오류로 보낸다. 문서 내용과 경로, 프롬프트, 요청 ID, 인증 정보, CLI 출력, 원본 예외는 제외한다. HTTP 게이트웨이는 MCP 응답 및 오류의 상태 코드와 경과 시간만 기록한다.
 
-- 앱은 업로드 응답을 만들 때 `document.accepted`에 서버가 발급한 `jobId`를 기록한다. 멱등 재요청은 같은 작업 ID를 남긴다.
+- 앱의 HTTP MCP, 워커, Codex 게이트웨이는 기동 시점부터 1분마다 `service.heartbeat`를 출력한다. 작업이 없어도 서비스별 수집 경로를 확인할 수 있다. DB나 공급자의 준비 상태는 별도로 확인한다.
+- 앱은 업로드 응답을 만들 때 `document.accepted`에 서버가 발급한 `jobId`와 문서 유형 `kind`를 기록한다. 멱등 재요청은 같은 작업 ID를 남긴다.
 - 워커는 선점 후 `render.claimed`에 시도 번호와 최초 접수부터의 누적 `waitMs`를 기록한다. `render.dispatched`는 202 응답, `render.dispatch_unknown`은 응답을 확인하지 못한 경우다.
 - Codex는 검증한 작업마다 `render.started`를 기록한다. 문서 MCP의 표준 출력은 JSON-RPC 전용이다. 게이트웨이는 세션 종료 시 같은 시도에 커밋된 문서별 결과를 한 번에 조회한다. 이때 `durationMs`는 세션 전체의 실행 시간이다. 관찰 쿼리 실패는 `render.observation_failed`로 남기며 게시 결과를 변경하지 않는다.
-- `render.ready`, `render.retry`, `render.failed`는 각각 게시, 재대기, 최종 실패를 뜻한다. 워커의 임대 만료와 Codex의 미완료 처리도 같은 이벤트를 쓴다. 세션이 중단되면 일부 로그가 없을 수 있다. 현재 상태는 `get_render_status`로 확인한다.
+- `render.ready`, `render.retry`, `render.failed`는 각각 게시, 재대기, 최종 실패를 뜻한다. 워커의 임대 만료와 Codex의 미완료 처리도 같은 이벤트를 쓴다. 세션 오류가 이미 게시한 문서의 결과를 바꾸지 않는다.
+- `PROVIDER_UNAVAILABLE`의 원인은 [허용 목록](../packages/data/src/log.ts)의 `reason`으로 구분한다. 재시도 사유는 해당 시도의 로그에만 남긴다. 최종 실패 사유는 상태와 같은 트랜잭션에서 `jobs.failure_reason`에 저장한다. 이전 작업의 사유는 비어 있을 수 있다. 공급자 원본 메시지는 저장하지 않는다.
+- `get_render_status`로 권한이 있는 사용자가 상태를 읽으면 앱이 `document.status`에 `jobId`, `kind`, 현재 `state`, 시도한 경우 `number`, 실패 시 `code`와 저장된 `reason`을 기록한다. 수집이 재개된 뒤 이 이벤트로 결과를 다시 확인할 수 있다. 조회 횟수는 작업 전이 횟수에 포함하지 않는다. MCP와 웹에는 공개 오류 코드만 전달한다.
 
 [애플리케이션 로그 스킬](../.agent/skills/docs-hunter-logs/SKILL.md)에 작업별 조회와 오류 해석 방법을 정리했다.
 

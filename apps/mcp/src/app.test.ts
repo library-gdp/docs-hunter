@@ -100,7 +100,9 @@ it('serves an SDK client over HTTP and extends only successful authenticated req
       await call()
       await expect(call()).rejects.toThrow()
       expect(uploadTool).toHaveBeenCalledTimes(2)
-      expect(info).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ level: 'info', event: 'document.accepted', jobId }))
+      expect(info).toHaveBeenCalledExactlyOnceWith(JSON.stringify({
+        level: 'info', event: 'document.accepted', jobId, kind: 'source',
+      }))
       expect(error).toHaveBeenCalledExactlyOnceWith('{"level":"error","event":"mcp.failed"}')
     } finally {
       info.mockRestore()

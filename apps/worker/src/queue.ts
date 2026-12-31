@@ -95,7 +95,7 @@ export class Queue {
     if (response === "busy") {
       // Another worker may have taken the last slot after the capacity probe.
       for (const claim of claims)
-        await this.finish(claim, { code: "PROVIDER_UNAVAILABLE", stage: "open" });
+        await this.finish(claim, { code: "PROVIDER_UNAVAILABLE", stage: "open", reason: "DISPATCH_BUSY" });
       return false;
     }
     for (const claim of claims) log("render.dispatched", claim);

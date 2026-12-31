@@ -2,7 +2,7 @@ import { reference, writeDocument } from '../src/files.js'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Pool } from 'pg'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DocumentService, provisionProject, type Receipt } from '../src/index.js'
 
 const actor = { userId: 'alice', realm: 'org', scopes: ['read', 'write'] }
@@ -24,6 +24,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('PostgreSQL document service', (
     await db.query('CREATE SCHEMA ' + schema)
     await db.query(await readFile(new URL('../migrations/1798156800000_documents.sql', import.meta.url), 'utf8'))
     await db.query("ALTER TABLE versions DROP COLUMN content, DROP COLUMN html")
+    await db.query(await readFile(new URL('../migrations/1798714400000_failure_reason.sql', import.meta.url), 'utf8'))
     projectId = await provisionProject(db, grant)
   })
   afterAll(async () => {
@@ -123,6 +124,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('PostgreSQL document service', (
     expect(documents).toHaveLength(1)
     const count = await db.query('SELECT * FROM workflow_runs WHERE project_id=$1', [documents[0].projectId])
     expect(count.rowCount).toBe(documents[0].kind === 'workflow' ? 1 : 0)
+  })
+
+  it('logs authorized snapshots without exposing internal details or counting another failure', async () => {
+    const saved = await service.upload_workflow_document(actor, { ...workflow, requestId: 'private-status' })
+    const jobId = saved.jobId
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      await expect(service.get_render_status({ ...actor, realm: 'other' }, { jobId })).rejects.toMatchObject({ status: 403 })
+      expect(info).not.toHaveBeenCalled()
+      for (const state of ['queued', 'rendering', 'ready']) {
+        await db.query('UPDATE jobs SET status=$2 WHERE id=$1', [jobId, state])
+        await service.get_render_status(actor, { jobId })
+        expect(JSON.parse(info.mock.calls.at(-1)![0])).toEqual({
+          level: 'info', event: 'document.status', jobId, kind: 'workflow', state,
+        })
+      }
+      await db.query(`UPDATE jobs SET status='failed', attempt=3, error_code='PROVIDER_UNAVAILABLE',
+        failure_reason='RATE_LIMIT' WHERE id=$1`, [jobId])
+      expect(await service.get_render_status(actor, { jobId })).toEqual({
+        ...saved, status: 'failed', errorCode: 'PROVIDER_UNAVAILABLE',
+      })
+      expect(JSON.parse(info.mock.calls.at(-1)![0])).toEqual({
+        level: 'info', event: 'document.status', jobId, kind: 'workflow', state: 'failed',
+        number: 3, code: 'PROVIDER_UNAVAILABLE', reason: 'RATE_LIMIT',
+      })
+    } finally {
+      info.mockRestore()
+    }
   })
 
   it('enforces independent token scope, live membership, realm and ID relationships', async () => {

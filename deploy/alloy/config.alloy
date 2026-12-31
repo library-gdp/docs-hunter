@@ -49,12 +49,15 @@ loki.process "application" {
   stage.match {
     selector = "{project=~\".+\"} !~ `" +
       `^[{]"level":"(info|warn|error)","event":"(` +
-      `document[.]accepted|mcp[.](rejected|failed|exited)|web[.]exited|gateway[.](response|failed|exited)|` +
+      `service[.]heartbeat|document[.](accepted|status)|mcp[.](rejected|failed|exited)|web[.]exited|gateway[.](response|failed|exited)|` +
       `auth[.]cleanup_failed|database[.]unavailable|worker[.](start_failed|step_failed)|` +
       `render[.](claimed|dispatched|dispatch_unknown|started|timing|ready|retry|failed|cleanup_failed|session_failed|observation_failed))"` +
-      `(,"jobId":"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")?(,"provider":"(codex|mock)")?(,"number":[1-9][0-9]*)?` +
+      `(,"jobId":"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")?(,"kind":"(source|workflow)")?` +
+      `(,"state":"(queued|rendering|ready|failed)")?(,"provider":"(codex|mock)")?(,"number":[1-9][0-9]*)?` +
       `(,"code":"(INVALID_PROJECT|INVALID_INPUT|FORBIDDEN|TASK_NAME_CONFLICT|CONTENT_TOO_LARGE|REQUEST_CONFLICT|` +
       `RENDER_TIMEOUT|PROVIDER_UNAVAILABLE|PROVIDER_REJECTED|INVALID_OUTPUT|UNSAFE_HTML|LEASE_EXPIRED|CLEANUP_FAILED|CLEANUP_TIMEOUT)")?` +
+      `(,"reason":"(DISPATCH_BUSY|CODEX_SETUP|CODEX_LOGIN|AUTH_REJECTED|RATE_LIMIT|NETWORK_ERROR|MCP_START_FAILED|` +
+      `READ_FAILED|PUBLISH_FAILED|TURN_FAILED|TURN_INCOMPLETE|NOT_PUBLISHED|DEADLINE)")?` +
       `(,"waitMs":[0-9]+)?(,"durationMs":[0-9]+)?(,"openMs":[0-9]+)?(,"runTurnMs":[0-9]+)?(,"cleanupMs":[0-9]+)?` +
       `(,"status":[1-5][0-9]{2})?[}]$` + "`"
     action              = "drop"

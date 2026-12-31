@@ -1,8 +1,9 @@
-import { log } from "@hunter/data/log";
+import { log, startLogHeartbeat } from "@hunter/data/log";
 import { createGatewayProvider } from "./gateway";
 import { serve } from "./service";
 
 try {
+  startLogHeartbeat();
   await serve(
     [createGatewayProvider()],
     [{ name: "mock", async cleanup() {} }],

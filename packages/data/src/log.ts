@@ -1,7 +1,9 @@
 // One bounded, ordered JSON record per event. Never serialize the caller's
 // object: it can be a queue claim, a document receipt or an upstream error.
 const levels = {
+  'service.heartbeat': 'info',
   'document.accepted': 'info',
+  'document.status': 'info',
   'mcp.rejected': 'warn',
   'mcp.failed': 'error',
   'gateway.response': 'info',
@@ -33,11 +35,25 @@ const codes = new Set([
   'CLEANUP_FAILED', 'CLEANUP_TIMEOUT',
 ])
 
+// Diagnostic categories are internal. Never persist or forward vendor messages.
+const reasons = [
+  'DISPATCH_BUSY', 'CODEX_SETUP', 'CODEX_LOGIN', 'AUTH_REJECTED', 'RATE_LIMIT',
+  'NETWORK_ERROR', 'MCP_START_FAILED', 'READ_FAILED', 'PUBLISH_FAILED',
+  'TURN_FAILED', 'TURN_INCOMPLETE', 'NOT_PUBLISHED', 'DEADLINE',
+] as const
+export type FailureReason = typeof reasons[number]
+export function failureReason(value: unknown): FailureReason | undefined {
+  return reasons.find(reason => reason === value)
+}
+
 interface Fields {
   jobId?: string
+  kind?: string
+  state?: string
   provider?: string
   number?: number
   code?: string | null
+  reason?: string | null
   waitMs?: number
   durationMs?: number
   openMs?: number
@@ -52,14 +68,17 @@ function milliseconds(ms?: number) {
 
 export function log(event: keyof typeof levels, fields: Fields = {}) {
   if (!Object.hasOwn(levels, event)) return
-  const { jobId, provider, number, code, waitMs, durationMs, status } = fields
+  const { jobId, kind, state, provider, number, code, waitMs, durationMs, status } = fields
   const level = levels[event]
   const line = JSON.stringify({
     level, event,
     jobId: typeof jobId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(jobId) ? jobId : undefined,
+    kind: kind === 'source' || kind === 'workflow' ? kind : undefined,
+    state: state === 'queued' || state === 'rendering' || state === 'ready' || state === 'failed' ? state : undefined,
     provider: provider === 'codex' || provider === 'mock' ? provider : undefined,
     number: number && Number.isSafeInteger(number) && number > 0 ? number : undefined,
     code: code && codes.has(code) ? code : undefined,
+    reason: failureReason(fields.reason),
     waitMs: milliseconds(waitMs),
     durationMs: milliseconds(durationMs),
     openMs: milliseconds(fields.openMs),
@@ -69,4 +88,11 @@ export function log(event: keyof typeof levels, fields: Fields = {}) {
   })
   if (level === 'info') console.info(line)
   else console.error(line)
+}
+
+// Only long-running service entrypoints start this, never a stdio MCP server.
+export function startLogHeartbeat() {
+  const beat = () => log('service.heartbeat')
+  beat()
+  return setInterval(beat, 60_000).unref()
 }

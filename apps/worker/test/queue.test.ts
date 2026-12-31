@@ -37,6 +37,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           ),
         new URL("../migrations/1798156800001_worker.sql", import.meta.url),
         new URL("../migrations/1798156800002_deploy_interruptions.sql", import.meta.url),
+        new URL("../../../packages/data/migrations/1798714400000_failure_reason.sql", import.meta.url),
       ])
         await db.query(
           readFileSync(file, "utf8").split("-- Down Migration")[0],
@@ -79,12 +80,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await queue.recover();
         await due();
         await queue.dispatch({ ...adapter, async dispatch() { return "busy" as const; } });
-        expect((await state()).status).toBe("failed");
+        expect(await state()).toMatchObject({ status: "failed", failure_reason: "DISPATCH_BUSY" });
         const failures = error.mock.calls.map(([line]) => JSON.parse(line));
         expect(failures).toMatchObject([
           { event: "render.dispatch_unknown", jobId, number: 1 },
           { event: "render.retry", jobId, number: 1, code: "LEASE_EXPIRED" },
-          { event: "render.failed", jobId, number: 2, code: "PROVIDER_UNAVAILABLE" },
+          { event: "render.failed", jobId, number: 2, code: "PROVIDER_UNAVAILABLE", reason: "DISPATCH_BUSY" },
         ]);
         expect(info.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
           { event: "render.claimed", jobId, number: 1, waitMs: expect.any(Number) },
@@ -93,6 +94,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(JSON.stringify([...info.mock.calls, ...error.mock.calls])).not.toMatch(/private|table|a.md/);
       } finally {
         vi.restoreAllMocks();
+      }
+    });
+    it("logs transient causes without carrying them over to a later publication", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const first = (await queue.claim("codex"))!;
+        const failure = { code: "PROVIDER_UNAVAILABLE", stage: "runTurn", reason: "RATE_LIMIT" } as const;
+        await queue.finish(first, failure);
+        expect(JSON.parse(error.mock.calls[0][0])).toMatchObject({
+          event: "render.retry", jobId: first.jobId, reason: "RATE_LIMIT", number: 1,
+        });
+        expect(await state()).toMatchObject({ status: "queued", failure_reason: null });
+        await due();
+        await queue.finish((await queue.claim("codex"))!, { html: "<p>ok</p>" });
+        expect(await queue.finish(first, failure)).toBe(false);
+        expect(await state()).toMatchObject({ status: "ready", failure_reason: null });
+        expect(error).toHaveBeenCalledTimes(1);
+      } finally {
+        error.mockRestore();
       }
     });
     it("dispatches 73 jobs in eight sessions and skips unexpired work", async () => {

@@ -1,4 +1,4 @@
-import { log } from "@hunter/data/log";
+import { log, startLogHeartbeat, type FailureReason } from "@hunter/data/log";
 import { access, constants, mkdtemp, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import { boundedCleanup, currentAttempt, type ActiveDocument } from "@hunter/renderer";
 import { documentRoot, reference } from "@hunter/data/files";
 import { cleanupCodex, runBatch, serverCodex } from "./codex";
+import { sessionFailure } from "./diagnostics";
 import { finishBatch } from "./results";
 import { gateway } from "./server";
 
@@ -47,16 +48,28 @@ const { server, shutdown } = gateway({
     }
     const started = performance.now();
     for (const attempt of attempts) log("render.started", attempt);
+    let reasons: FailureReason[] = [];
+    let timeout: AbortSignal | undefined;
     try {
       const runtime = await serverCodex();
       const remaining = Math.floor(deadline - performance.now());
-      if (remaining <= 0 || signal.aborted) return;
-      await runBatch(runtime, batch, AbortSignal.any([signal, AbortSignal.timeout(remaining)]));
+      if (remaining <= 0 || signal.aborted) {
+        reasons = attempts.map(() => "DEADLINE");
+        return;
+      }
+      timeout = AbortSignal.timeout(remaining);
+      reasons = await runBatch(runtime, batch, AbortSignal.any([signal, timeout]));
+    } catch (error) {
+      if (signal.aborted) return;
+      const reason = timeout?.aborted ? "DEADLINE" : sessionFailure(error);
+      reasons = attempts.map(() => reason);
+      for (const attempt of attempts) log("render.session_failed", { ...attempt, reason });
     } finally {
-      await finishBatch(db, batch, signal, performance.now() - started);
+      await finishBatch(db, batch, signal, performance.now() - started, reasons);
     }
   },
 });
 server.listen(8080, process.env.CODEX_BIND ?? "127.0.0.1");
+startLogHeartbeat();
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);

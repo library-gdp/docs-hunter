@@ -23,6 +23,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
   try {
     await db.query("CREATE SCHEMA " + schema);
     for (const file of ["packages/data/migrations/1798156800000_documents.sql",
+      "packages/data/migrations/1798714400000_failure_reason.sql",
       "apps/worker/migrations/1798156800001_worker.sql",
       "apps/worker/migrations/1798156800002_deploy_interruptions.sql"])
       await db.query(await readFile(new URL("../../../" + file, import.meta.url), "utf8"));
@@ -35,13 +36,13 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
       project, runId: "run", taskName: "task", title: "doc", requestId, format: "text",
       content: "raw-" + requestId, directoryPath: ["한글"],
     });
-    const receipts = [await submit("a"), await submit("b")];
+    const receipts = [await submit("a"), await submit("b"), await submit("c")];
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    await new Queue(db, 3).dispatch({
+    await new Queue(db, 1).dispatch({
       name: "codex", async ready() { return true; }, async cleanup() {},
       async dispatch(batch) {
-        expect(batch.documents).toHaveLength(2);
+        expect(batch.documents).toHaveLength(3);
         expect(batch.documents[0].rawRef).toContain("/task-document/raw/한글/");
         await client.connect(new StdioClientTransport({
           command: process.execPath,
@@ -54,28 +55,35 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
         expect(JSON.stringify(read.content)).toContain("raw-");
         const finish = (index: number, html: string) =>
           client.callTool({ name: "finish_document", arguments: { index, html } });
-        expect((await finish(2, "<p>outside</p>")).isError).toBe(true);
+        expect((await finish(3, "<p>outside</p>")).isError).toBe(true);
         await finish(0, "<p>first</p>");
         await finish(0, "<p>overwrite</p>");
         const versions = () => Promise.all(receipts.map(({ projectId, documentId, versionId }) =>
           service.version(actor, { projectId, documentId, versionId })));
-        expect((await versions()).map(v => v.status).sort()).toEqual(["ready", "rendering"]);
+        expect((await versions()).map(v => v.status).sort()).toEqual(["ready", "rendering", "rendering"]);
         await finish(1, "<script>bad</script>");
-        await finishBatch(db, batch, new AbortController().signal, 1337);
+        await finishBatch(db, batch, new AbortController().signal, 1337, ["TURN_FAILED", "TURN_FAILED", "READ_FAILED"]);
         expect(await versions()).toEqual(expect.arrayContaining([
           expect.objectContaining({ status: "ready", html: "<p>first</p>" }),
           expect.objectContaining({ status: "failed", errorCode: "UNSAFE_HTML", html: null }),
+          expect.objectContaining({ status: "failed", errorCode: "PROVIDER_UNAVAILABLE", html: null }),
         ]));
+        for (const { jobId } of receipts) await service.get_render_status(actor, { jobId });
       },
     });
     const logs = [...info.mock.calls, ...error.mock.calls].map(([line]) => JSON.parse(line));
     const outcomes = logs.filter(x => ["render.ready", "render.failed"].includes(x.event));
-    expect(outcomes).toHaveLength(2);
+    expect(outcomes).toHaveLength(3);
     expect(outcomes.map(x => x.jobId).sort()).toEqual(receipts.map(r => r.jobId).sort());
     expect(outcomes).toEqual(expect.arrayContaining([
       expect.objectContaining({ event: "render.ready", durationMs: 1337, number: 1 }),
       expect.objectContaining({ event: "render.failed", code: "UNSAFE_HTML", level: "error" }),
+      expect.objectContaining({ event: "render.failed", code: "PROVIDER_UNAVAILABLE", reason: "READ_FAILED" }),
     ]));
+    expect(logs.filter(x => x.reason).map(x => [x.event, x.jobId, x.reason]).sort()).toEqual([
+      ["document.status", outcomes.find(x => x.reason).jobId, "READ_FAILED"],
+      ["render.failed", outcomes.find(x => x.reason).jobId, "READ_FAILED"],
+    ]);
     expect(JSON.stringify(logs)).not.toMatch(/한글|raw-|<script>|postgres:|first|overwrite/);
   } finally {
     vi.restoreAllMocks();
