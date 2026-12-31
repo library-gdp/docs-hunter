@@ -68,6 +68,7 @@ docker compose logs --tail=100 alloy
 ### 로그가 없을 때
 
 - `loki_ready`는 조회 서버의 상태를 나타낸다. 특정 서비스의 `service.heartbeat`가 누락되면 해당 컨테이너의 Docker 로그, 이미지 버전, Compose 프로젝트명과 서비스 라벨을 확인한다. Docker에는 있는데 Loki에 없으면 Alloy의 컨테이너 발견, 허용 목록 버전, 전송 오류를 순서대로 확인한다.
+- `render.started`만 보이고 같은 작업의 `render.retry`나 `render.failed`가 Docker에만 있으면 컨테이너에서 `docker compose exec -T alloy grep -nE 'heartbeat|"kind"|"state"|"reason"|MCP_APPROVAL_REQUIRED' /etc/alloy/config.alloy`로 필터를 확인한다. `loki.process "application"`의 허용 목록을 [배포할 버전](config.alloy)과 비교한다. 호스트별 컨테이너 탐색 규칙을 유지하고 설정 갱신 후 검증과 재생성을 거쳐 실제 수집까지 확인한다.
 - 문서를 다시 올리지 않고 `get_render_status`에 기존 `jobId`를 보낸다. 앱이 `document.status`에 DB 상태와 저장된 실패 사유를 기록한다. 원래 작업 시각과 조회 시각이 다를 수 있다. Loki 수집이 멈춘 동안에는 앱의 Docker 로그에서 같은 UUID를 찾는다.
 
 ## 수집 범위와 복구

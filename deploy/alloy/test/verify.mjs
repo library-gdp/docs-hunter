@@ -13,7 +13,7 @@ if (replaced) expected.worker.push(...expected.worker)
 if (live) {
   expected.app.push('document.accepted', 'document.status')
   expected.worker.push('render.claimed', 'render.dispatched')
-  expected.codex.push('render.started', 'render.session_failed', 'render.failed')
+  expected.codex.push('render.retry', 'render.retry', 'render.started', 'render.session_failed', 'render.failed')
 }
 const total = Object.values(expected).flat().length
 const query = new URL('http://loki:3100/loki/api/v1/query_range')
@@ -53,7 +53,9 @@ async function lookup(jobId) {
 assert.equal((await lookup('550e8400-e29b-41d4-a716-446655440000')).length, replaced ? 7 : 5)
 if (live) {
   const job = await lookup('550e8400-e29b-41d4-a716-446655440002')
-  assert.equal(job.length, 7)
+  assert.equal(job.length, 9)
+  const retries = job.filter(r => r.event === 'render.retry').sort((a, b) => a.number - b.number)
+  assert.deepEqual(retries.map(r => r.reason), ['PUBLISH_FAILED', 'MCP_APPROVAL_REQUIRED'])
   const snapshot = job.find(r => r.event === 'document.status')
   assert.equal(snapshot.kind, 'workflow')
   assert.equal(snapshot.state, 'failed')

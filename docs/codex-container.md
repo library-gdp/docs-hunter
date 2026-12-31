@@ -35,6 +35,7 @@ Codex CLI 0.180.0이 프로젝트에서 지침, 스킬, 서브에이전트와 MC
 - [게이트웨이](../apps/codex/src/codex.ts)는 실행할 때만 하네스 경로를 신뢰하며 상위 저장소의 설정을 탐색하지 않는다. 전용 비루트 계정의 파일 기반 ChatGPT 로그인 디렉터리는 `CODEX_HOME`에 별도 마운트한다. 사용자 설정, 메모리, 셸, 웹 검색과 이미지 도구를 끈다.
 - 세션은 같은 프로젝트를 읽기 전용으로 사용하고 각자 별도 `HOME`을 받는다. 게이트웨이는 DB 주소와 배정 목록을 tmpfs의 0700 디렉터리에 0600 파일로 기록한다. MCP는 `HUNTER_SESSION` 환경 변수로 그 파일의 경로를 받는다. 모델에 보내는 작업 요청에는 스킬 이름과 문서 인덱스만 넣는다.
 - [문서 MCP](../apps/codex/agents/mcp/documents.ts)는 세션에 배정된 인덱스로만 동작한다. 임의 SQL이나 파일 경로를 받지 않는다. 원문은 DB에서 재구성한 경로와 대조하고 분할해서 읽는다. 출력은 공통 HTML 검증을 통과해야 한다.
+- 비대화형 CLI는 `approvalPolicy: "never"`로 실행하므로 승인 대화가 필요한 호출은 도구에 도달하기 전에 거절된다. [렌더링 프로젝트 설정](../apps/codex/agents/.codex/config.toml)은 `documents` 서버의 `read_document`와 `finish_document`만 노출하고 두 도구에 각각 [`approval_mode = "approve"`](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)를 지정한다. 셸과 네트워크 제한, 읽기 전용 샌드박스는 그대로 유지한다.
 - 묶음의 첫 시도 ID로 세션의 `HOME`을 식별해 해당 CLI 프로세스와 임시 디렉터리만 회수한다. 동시 실행은 8세션으로 제한한다. CPU 2개, 메모리 4 GiB, PID 1024개와 tmpfs 256 MiB는 초기 상한이다.
 
 ## 통신과 복구
@@ -42,3 +43,5 @@ Codex CLI 0.180.0이 프로젝트에서 지침, 스킬, 서브에이전트와 MC
 [내부 API](agent-api.md)와 [작업 전이](rendering.md)를 참조한다. 워커는 접수 응답 이후 연결을 닫는다. 세션은 워커의 생존 여부와 무관하게 각 문서를 게시한다. 종료 시 미완료 건만 일시 장애로 처리한다. 컨테이너가 중단되면 워커가 임대 만료 후 복구한다. 네트워크 단절 시 모델 호출의 정확히 한 번 실행은 보장하지 않는다.
 
 [운영 절차](../deploy/README.md)에 따라 DB와 문서 볼륨을 함께 백업한다. 모의 인수 환경은 별도 DB와 볼륨을 사용하며 운영 로그인에 접근하지 않는다.
+
+Linux에서 `TEST_DATABASE_URL`을 지정하면 [게시 회귀 테스트](../apps/codex/test/documents.test.ts)가 실제 Codex CLI와 로컬 모의 응답 서버로 작업별 문서를 읽고 게시한다. 원문이 도구 응답에 포함되고, 해당 버전이 `ready`로 바뀌며 HTML을 조회할 수 있는지 검사한다.

@@ -33,3 +33,12 @@ it("attributes document tool failures only to their index and discards supersede
   expect(unfinishedReasons(3, turn)).toEqual(["READ_FAILED", "PUBLISH_FAILED", "NOT_PUBLISHED"]);
   expect(unfinishedReasons(1, { ...turn, usage: null, items: [] })).toEqual(["TURN_INCOMPLETE"]);
 });
+
+it.each(["read_document", "finish_document"])("distinguishes a blocked %s call from a server failure", tool => {
+  const item: McpToolCallItem = {
+    id: "private", type: "mcp_tool_call", server: "documents", tool, arguments: { index: 1 },
+    status: "failed", error: { message: "MCP tool call requires approval, but approval policy is never" },
+  };
+  const turn = { items: [item], finalResponse: "private", usage: null };
+  expect(unfinishedReasons(2, turn)).toEqual(["TURN_INCOMPLETE", "MCP_APPROVAL_REQUIRED"]);
+});

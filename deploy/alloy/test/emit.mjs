@@ -34,6 +34,8 @@ process.once('SIGUSR2', () => {
     log('render.claimed', { ...claim, kind: 'workflow', waitMs: 120 })
     log('render.dispatched', claim)
   } else if (service === 'codex') {
+    log('render.retry', { ...claim, number: 1, code: failure.code, reason: 'PUBLISH_FAILED', durationMs: 13578 })
+    log('render.retry', { ...claim, number: 2, code: failure.code, reason: 'MCP_APPROVAL_REQUIRED', durationMs: 12149 })
     log('render.started', claim)
     log('render.session_failed', { ...claim, reason: failure.reason })
     log('render.failed', { ...claim, ...failure, durationMs: 370 })

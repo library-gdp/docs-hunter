@@ -38,7 +38,7 @@ const codes = new Set([
 // Diagnostic categories are internal. Never persist or forward vendor messages.
 const reasons = [
   'DISPATCH_BUSY', 'CODEX_SETUP', 'CODEX_LOGIN', 'AUTH_REJECTED', 'RATE_LIMIT',
-  'NETWORK_ERROR', 'MCP_START_FAILED', 'READ_FAILED', 'PUBLISH_FAILED',
+  'NETWORK_ERROR', 'MCP_START_FAILED', 'MCP_APPROVAL_REQUIRED', 'READ_FAILED', 'PUBLISH_FAILED',
   'TURN_FAILED', 'TURN_INCOMPLETE', 'NOT_PUBLISHED', 'DEADLINE',
 ] as const
 export type FailureReason = typeof reasons[number]

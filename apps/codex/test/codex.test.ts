@@ -7,9 +7,8 @@ import { existsSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { type AddressInfo } from "node:net";
 import { once } from "node:events";
-import { zstdDecompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loopback, fixture } from "./loopback";
+import { loopback, fixture, responses, type Payload } from "./loopback";
 import { createCodexProvider, serverCodex, runBatch } from "../src/codex";
 import { createRenderer } from "@hunter/renderer";
 
@@ -26,49 +25,13 @@ afterEach(async () => {
 it.runIf(process.platform === "linux")(
   "isolates single turns and discovers the full rendering project from its working directory",
   async () => {
-    const payloads: { tools?: unknown[]; input: { role: string }[] }[] = [];
-    const server = createServer(async (req, res) => {
-      if (req.method !== "POST") {
-        res.writeHead(404).end();
-        return;
-      }
-      const chunks: Buffer[] = [];
-      for await (const data of req) chunks.push(data);
-      const encoded = Buffer.concat(chunks);
-      const body =
-        req.headers["content-encoding"] === "zstd"
-          ? zstdDecompressSync(encoded)
-          : encoded;
-      payloads.push(JSON.parse(body.toString()));
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      for (const event of [
-        { type: "response.created", response: { id: "1" } },
-        {
-          type: "response.output_item.done",
-          item: {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: "<p>partial</p>" }],
-          },
-        },
-        {
-          type: "response.output_item.done",
-          item: {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: "<p>final</p>" }],
-          },
-        },
-        {
-          type: "response.completed",
-          response: {
-            id: "1",
-            usage: { input_tokens: 10, output_tokens: 1, total_tokens: 11 },
-          },
-        },
-      ])
-        res.write("data: " + JSON.stringify(event) + "\n\n");
-      res.end();
+    const payloads: Payload[] = [];
+    const server = responses(payload => {
+      payloads.push(payload);
+      return ["partial", "final"].map(text => ({
+        type: "message", role: "assistant",
+        content: [{ type: "output_text", text: `<p>${text}</p>` }],
+      }));
     });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
