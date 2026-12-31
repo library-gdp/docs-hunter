@@ -57,9 +57,11 @@ Codex는 문서별로 즉시 게시하지만 게이트웨이가 세션 종료 �
 | `DISPATCH_BUSY` | 배정 요청에 게이트웨이가 503을 반환했다. 세션 여유와 게이트웨이 상태를 확인한다. |
 | `CODEX_SETUP`, `CODEX_LOGIN` | CLI 경로와 실행 환경, 서버 ChatGPT 로그인 검사 |
 | `AUTH_REJECTED`, `RATE_LIMIT`, `NETWORK_ERROR` | 공급자 인증·권한, 사용량 제한, 연결 오류 징후 |
+| `MCP_APPROVAL_REQUIRED` | CLI가 승인 요청을 할 수 없어 문서 도구 호출을 차단했다. 배포한 Codex 이미지의 [두 도구별 승인 설정](../../../apps/codex/agents/.codex/config.toml)을 확인한다. |
 | `MCP_START_FAILED`, `READ_FAILED`, `PUBLISH_FAILED` | 문서 MCP 시작, 해당 인덱스의 읽기 또는 게시 도구 실패 |
 | `DEADLINE`, `TURN_INCOMPLETE`, `NOT_PUBLISHED` | 실행 기한, SDK 종료 확인 누락, 정상 종료 후 게시되지 않은 문서 |
 
+- 이전 이미지에서는 CLI 승인 거절도 마지막 실패 도구에 따라 `READ_FAILED` 또는 `PUBLISH_FAILED`로 기록됐다. 이 값만으로 파일 권한이나 DB 문제를 단정할 수 없다.
 - `PROVIDER_UNAVAILABLE`은 배정 거절이나 종료 시 미처리 작업에서도 발생한다. `LEASE_EXPIRED`는 워커가 만료된 임대를 회수했다는 뜻이다. 두 경우 모두 `retry`와 `failed`를 구별한다. `UNSAFE_HTML`과 `INVALID_OUTPUT`은 게시 검증 또는 출력 문제다.
 - 결과가 없으면 같은 시간대에 작업 ID 필터를 풀고 `render.session_failed`, `render.observation_failed`, `worker.step_failed`, `database.unavailable`을 확인한다. 관찰 실패나 수집 공백만으로 작업 실패를 단정하지 않는다. 권한이 있으면 `get_render_status`로 현재 상태를 대조한다.
 - app의 `gateway.response`는 MCP의 HTTP 상태와 응답 시간이다. HTTP 200에도 도구 오류가 가능하다. `mcp.rejected`, `mcp.failed`, `gateway.failed`는 시간대로 대조하되 작업 ID가 없는 행을 특정 작업에 귀속하지 않는다.

@@ -1,41 +1,55 @@
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Pool } from "pg";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { DocumentService, provisionProject } from "@hunter/data";
 import { Queue } from "../../worker/src/queue";
 import { finishBatch } from "../src/results";
-import { writeSession } from "../src/codex";
+import { cleanupCodex, runBatch, writeSession } from "../src/codex";
+import { fixture, responses } from "./loopback";
 import manifest from "../../../package.json" with { type: "json" };
 
-it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the bundled MCP in isolation", async () => {
+async function documentFixture() {
   const schema = "batch_" + crypto.randomUUID().replaceAll("-", "");
   const url = new URL(process.env.TEST_DATABASE_URL!);
   url.searchParams.set("options", "-c search_path=" + schema);
   const db = new Pool({ connectionString: url.href });
   const home = await mkdtemp(join(tmpdir(), "batch-"));
-  const client = new Client({ name: "test", version: "1" });
   vi.stubEnv("DATABASE_URL", url.href);
   vi.stubEnv("DOCUMENT_ROOT", join(home, "volume"));
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await db.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+    await db.end();
+    await rm(home, { recursive: true, force: true });
+  });
+  await db.query("CREATE SCHEMA " + schema);
+  for (const file of ["packages/data/migrations/1798156800000_documents.sql",
+    "packages/data/migrations/1798714400000_failure_reason.sql",
+    "apps/worker/migrations/1798156800001_worker.sql",
+    "apps/worker/migrations/1798156800002_deploy_interruptions.sql"])
+    await db.query(await readFile(new URL("../../../" + file, import.meta.url), "utf8"));
+  await db.query("ALTER TABLE versions DROP COLUMN content, DROP COLUMN html");
+  const actor = { realm: "r", userId: "u", scopes: ["read", "write"] };
+  const service = new DocumentService(db, "https://docs.example");
+  const project = "test";
+  await provisionProject(db, { ...actor, project, read: true, write: true });
+  const submit = (requestId: string) => service.upload_workflow_document(actor, {
+    project, runId: "run", taskName: "task", title: "doc", requestId, format: "text",
+    content: "raw-" + requestId, directoryPath: ["한글"],
+  });
+  return { db, home, actor, service, submit };
+}
+
+it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the bundled MCP in isolation", async () => {
+  const { db, home, actor, service, submit } = await documentFixture();
+  const client = new Client({ name: "test", version: "1" });
   try {
-    await db.query("CREATE SCHEMA " + schema);
-    for (const file of ["packages/data/migrations/1798156800000_documents.sql",
-      "packages/data/migrations/1798714400000_failure_reason.sql",
-      "apps/worker/migrations/1798156800001_worker.sql",
-      "apps/worker/migrations/1798156800002_deploy_interruptions.sql"])
-      await db.query(await readFile(new URL("../../../" + file, import.meta.url), "utf8"));
-    await db.query("ALTER TABLE versions DROP COLUMN content, DROP COLUMN html");
-    const actor = { realm: "r", userId: "u", scopes: ["read", "write"] };
-    const service = new DocumentService(db, "https://docs.example");
-    const project = "test";
-    await provisionProject(db, { ...actor, project, read: true, write: true });
-    const submit = (requestId: string) => service.upload_workflow_document(actor, {
-      project, runId: "run", taskName: "task", title: "doc", requestId, format: "text",
-      content: "raw-" + requestId, directoryPath: ["한글"],
-    });
     const receipts = [await submit("a"), await submit("b"), await submit("c")];
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -88,9 +102,52 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
   } finally {
     vi.restoreAllMocks();
     await client.close();
-    await db.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-    await db.end();
-    await rm(home, { recursive: true, force: true });
-    vi.unstubAllEnvs();
   }
 }, 15000);
+
+it.skipIf(process.platform !== "linux" || !process.env.TEST_DATABASE_URL)(
+  "reads and publishes a workflow document through the non-interactive Codex CLI",
+  async () => {
+    const { db, home, actor, service, submit } = await documentFixture();
+    const receipt = await submit("headless");
+    const html = "<p>Published</p>";
+    let step = 0;
+    let read = false;
+    const server = responses(({ input }) => {
+      const tool = (name: string, args: object) => ({
+        type: "function_call", namespace: "mcp__documents", name,
+        call_id: "call_" + step, arguments: JSON.stringify(args),
+      });
+      if (++step === 1) return [tool("read_document", { index: 0 })];
+      if (step === 2) {
+        read = input.some(item => item.type === "function_call_output" && JSON.stringify(item).includes("raw-headless"));
+        return [tool("finish_document", { index: 0, html })];
+      }
+      return [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "1" }] }];
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const { runtime, client } = fixture((server.address() as AddressInfo).port, home);
+      await new Queue(db, 1).dispatch({
+        name: "codex", async ready() { return true; }, async cleanup() {},
+        async dispatch(batch) {
+          const signal = AbortSignal.timeout(35000);
+          try {
+            const reasons = await runBatch(runtime, batch, signal, client);
+            await finishBatch(db, batch, signal, 0, reasons);
+          } finally {
+            await cleanupCodex(batch.documents[0].id);
+          }
+        },
+      });
+      expect(read).toBe(true);
+      const { projectId, documentId, versionId } = receipt;
+      expect(await service.version(actor, { projectId, documentId, versionId })).toMatchObject({ status: "ready", html });
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  },
+  45000,
+);

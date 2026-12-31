@@ -6,3 +6,12 @@ command = "node"
 args = ["--import", "tsx", "mcp/documents.ts"]
 env_vars = ["HUNTER_SESSION"]
 required = true
+# A headless session cannot answer prompts. Restrict access to the two
+# operations scoped by the server's assigned document indices.
+enabled_tools = ["read_document", "finish_document"]
+
+[mcp_servers.documents.tools.read_document]
+approval_mode = "approve"
+
+[mcp_servers.documents.tools.finish_document]
+approval_mode = "approve"

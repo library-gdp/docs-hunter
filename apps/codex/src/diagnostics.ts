@@ -29,7 +29,12 @@ export function unfinishedReasons(count: number, turn: RunResult): FailureReason
     const { index } = args;
     if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= count) continue;
     if (item.status === "failed") {
-      reasons[index] = item.tool === "read_document" ? "READ_FAILED" : "PUBLISH_FAILED";
+      // The CLI can refuse the call before it reaches the document MCP.
+      if (item.error?.message === "MCP tool call requires approval, but approval policy is never") {
+        reasons[index] = "MCP_APPROVAL_REQUIRED";
+      } else {
+        reasons[index] = item.tool === "read_document" ? "READ_FAILED" : "PUBLISH_FAILED";
+      }
     } else if (item.status === "completed") {
       reasons[index] = turn.usage ? "NOT_PUBLISHED" : "TURN_INCOMPLETE";
     }

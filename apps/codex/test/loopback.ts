@@ -1,4 +1,6 @@
 import { Codex, type CodexOptions } from "@openai/codex-sdk";
+import { createServer } from "node:http";
+import { zstdDecompressSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createCodexProvider } from "../src/codex";
@@ -27,4 +29,30 @@ export function fixture(port: number, codexHome: string) {
     });
   };
   return { runtime: { binary, codexHome }, client };
+}
+
+export type Payload = { tools?: unknown[]; input: { role?: string; type?: string }[] };
+
+// The real CLI makes another request with the MCP result after each tool call.
+export function responses(output: (request: Payload) => unknown[]) {
+  let sequence = 0;
+  return createServer(async (req, res) => {
+    if (req.method !== "POST") return void res.writeHead(404).end();
+    const chunks: Buffer[] = [];
+    for await (const data of req) chunks.push(data);
+    const encoded = Buffer.concat(chunks);
+    const body = req.headers["content-encoding"] === "zstd" ? zstdDecompressSync(encoded) : encoded;
+    const items = output(JSON.parse(body.toString()));
+    const id = String(++sequence);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    for (const event of [
+      { type: "response.created", response: { id } },
+      ...items.map(item => ({ type: "response.output_item.done", item })),
+      {
+        type: "response.completed",
+        response: { id, usage: { input_tokens: 10, output_tokens: 1, total_tokens: 11 } },
+      },
+    ]) res.write("data: " + JSON.stringify(event) + "\n\n");
+    res.end();
+  });
 }
