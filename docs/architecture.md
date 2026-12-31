@@ -42,7 +42,7 @@ DOCUMENT_ROOT/<project UUID>/{normal-document,task-document}/
 | WorkflowRun | 프로젝트 ID와 runId의 유일 조합, 작업명 |
 | Document | ID, 프로젝트 ID, 종류. source는 프로젝트 내 Git 경로 유일, workflow는 WorkflowRun을 참조하고 매 접수마다 생성 |
 | Version | ID, 문서 ID, 문서별 증가 순번, 제목, 형식, 리비전 또는 실행 ID, 서버 접수 시각, 확정 directoryPath, renderPrompt |
-| Job | ID, 버전 ID 유일, 상태, 시도 번호, 임대 만료 시각, 오류 코드, 호출자와 requestId의 유일 조합, 입력 지문 |
+| Job | ID, 버전 ID 유일, 상태, 시도 번호, 임대 만료 시각, 공개 오류 코드, 선택적 [내부 실패 사유](rendering.md#작업-로그), 호출자와 requestId의 유일 조합, 입력 지문 |
 
 일반 문서 upsert는 프로젝트와 Git 경로로 문서를 찾거나 생성하고, 같은 문서의 버전 할당을 직렬화한다. 서로 다른 요청 ID로 동시에 최초 등록해도 문서 하나에 두 버전을 기록한다. 작업별 문서는 실행만 재사용한다.
 

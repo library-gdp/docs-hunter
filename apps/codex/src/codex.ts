@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { join, basename, dirname, isAbsolute } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { instructions, type AgentProvider, type Batch } from "@hunter/renderer";
+import { unfinishedReasons } from "./diagnostics";
 
 const project = fileURLToPath(new URL("../agents", import.meta.url));
 
@@ -182,7 +183,8 @@ export async function runBatch(
 ) {
   const thread = startThread(runtime, createClient, batch.documents[0].id, batch);
   const indices = batch.documents.map((_, i) => i);
-  await thread.run("$render\n" + JSON.stringify({ indices }), { signal });
+  const turn = await thread.run("$render\n" + JSON.stringify({ indices }), { signal });
+  return unfinishedReasons(indices.length, turn);
 }
 
 function startThread(

@@ -73,7 +73,7 @@ export function protocol(documents: Documents, identity: Identity, deny: () => v
     try {
       const result = await documents[name](identity, params.arguments)
       if ((name === 'upload_document' || name === 'upload_workflow_document') && 'jobId' in result)
-        log('document.accepted', { jobId: result.jobId })
+        log('document.accepted', { jobId: result.jobId, kind: result.kind })
       return {
         structuredContent: { ...result },
         content: [{ type: 'text', text: JSON.stringify(result) }],

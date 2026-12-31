@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { log } from '../src/log'
+import { log, startLogHeartbeat } from '../src/log'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -21,6 +21,21 @@ it('rejects unknown codes, provider names and non-server identifiers', () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {})
   log('render.failed', {
     jobId: 'secret', provider: 'secret', code: 'SECRET', durationMs: NaN, number: -1, status: 123456,
+    reason: 'secret', state: 'secret', kind: 'secret',
   })
   expect(error).toHaveBeenCalledExactlyOnceWith('{"level":"error","event":"render.failed"}')
+})
+
+it('emits a bounded heartbeat even when no job runs and lets the process exit', () => {
+  vi.useFakeTimers()
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const timer = startLogHeartbeat()
+    expect(timer.hasRef()).toBe(false)
+    expect(info).toHaveBeenCalledExactlyOnceWith('{"level":"info","event":"service.heartbeat"}')
+    vi.advanceTimersByTime(60_000)
+    expect(info).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

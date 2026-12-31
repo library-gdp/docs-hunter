@@ -4,6 +4,7 @@ import { withAccess, requireScope, type Identity } from './access.js'
 import { createProjectInput, DataError, historyInput, parse, schemas, versionInput } from './input.js'
 import { columns, documentRow, joins, latest, receipt, type Row, type Version } from './rows.js'
 import { submit } from './submit.js'
+import { log } from './log.js'
 
 export { provisionProject, type Identity } from './access.js'
 export { DataError, schemas } from './input.js'
@@ -113,11 +114,19 @@ export class DocumentService {
 
   async get_render_status(identity: Identity, input: unknown) {
     const args = parse(schemas.get_render_status, input)
-    return withAccess(this.pool, identity, 'read', args, async (db, projectId) => {
-      const result = await db.query<Row>(`
-        SELECT ${columns} ${joins} WHERE d.project_id=$1 AND j.id=$2`, [projectId, args.jobId])
-      return receipt(this.origin, result.rows[0])
+    const row = await withAccess(this.pool, identity, 'read', args, async (db, projectId) => {
+      const result = await db.query<Row & { attempt: number, failure_reason: string | null }>(`
+        SELECT ${columns}, j.attempt, j.failure_reason ${joins}
+        WHERE d.project_id=$1 AND j.id=$2`, [projectId, args.jobId])
+      return result.rows[0]
     })
+    // A read can recover a missing terminal log. It is not a new transition.
+    const result = receipt(this.origin, row)
+    log('document.status', {
+      jobId: result.jobId, kind: result.kind, state: result.status, number: row.attempt,
+      code: result.errorCode, reason: result.errorCode === 'PROVIDER_UNAVAILABLE' ? row.failure_reason : null,
+    })
+    return result
   }
 
   async history(identity: Identity, input: unknown) {

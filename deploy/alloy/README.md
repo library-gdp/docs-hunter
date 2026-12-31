@@ -59,9 +59,16 @@ docker compose logs --tail=100 alloy
 
 설정이나 이미지를 바꿀 때도 검증 후 재생성한다. `validate.sh`는 Compose 설정, 전송 주소와 Alloy 구문을 검사한다. 실제 전송과 조회는 아래 과정으로 별도 확인한다.
 
-1. Alloy 로그에 `starting tailing container`가 나타나면 새 문서 한 건을 업로드한다. 운영 스모크를 이미 실행한 경우 출력의 `Submitted job` 뒤 UUID를 사용해도 된다.
+**기존 설치의 갱신 순서** — 먼저 새 `config.alloy`를 설치하고 위 명령으로 Alloy를 재생성한다. 기존 형식과 새 형식을 모두 허용한다. 이전 수집기는 새 필드를 포함한 행을 버린다. 이어서 일반 앱 배포로 `jobs.failure_reason` 열을 추가하고 앱·워커와 Codex 이미지를 함께 교체한다. Jenkins는 수집기를 갱신하지 않는다.
+
+1. Alloy 로그에 `starting tailing container`가 나타나면 [로그 스킬](../../.agent/skills/docs-hunter-logs/SKILL.md)의 `service.heartbeat` 쿼리로 최근 5분의 `app`, `worker`, `codex` 수집을 확인한다. 기존 작업의 상태를 조회하거나 운영 스모크의 `Submitted job` 뒤 UUID를 사용한다.
 2. 로컬 PC에서 `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:16998:127.0.0.1:16998 user@server`로 중앙 서버에 터널을 연다. [Grafana](http://localhost:16998)에 Viewer로 로그인한다. 터널은 조회에만 필요하다.
-3. 공용 로그 모니터링에서 최근 15분, 실제 환경, `docs-hunter`, 서비스 All, 해당 호스트를 선택한다. 본문에 UUID를 넣고 접수·선점·배정·실행·결과를 확인한다. Codex 결과 행은 묶음 종료 후에 보인다. [로그 스킬](../../.agent/skills/docs-hunter-logs/SKILL.md)에 LogQL과 오류 해석 방법이 있다.
+3. 공용 로그 모니터링에서 최근 15분, 실제 환경, `docs-hunter`, 서비스 All, 해당 호스트를 선택한다. 본문에 UUID를 넣고 접수·선점·배정·실행·결과를 확인한다. Codex 결과 행은 묶음 종료 후에 보인다. loki-mcp에서도 같은 조건으로 조회할 수 있다.
+
+### 로그가 없을 때
+
+- `loki_ready`는 조회 서버의 상태를 나타낸다. 특정 서비스의 `service.heartbeat`가 누락되면 해당 컨테이너의 Docker 로그, 이미지 버전, Compose 프로젝트명과 서비스 라벨을 확인한다. Docker에는 있는데 Loki에 없으면 Alloy의 컨테이너 발견, 허용 목록 버전, 전송 오류를 순서대로 확인한다.
+- 문서를 다시 올리지 않고 `get_render_status`에 기존 `jobId`를 보낸다. 앱이 `document.status`에 DB 상태와 저장된 실패 사유를 기록한다. 원래 작업 시각과 조회 시각이 다를 수 있다. Loki 수집이 멈춘 동안에는 앱의 Docker 로그에서 같은 UUID를 찾는다.
 
 ## 수집 범위와 복구
 

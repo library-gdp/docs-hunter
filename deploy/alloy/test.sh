@@ -45,6 +45,8 @@ docker compose up -d loki app worker codex ignored
 oneoff=$(docker compose run -d --rm --no-deps app node /fixture/emit.mjs oneoff)
 docker compose up -d alloy
 docker compose run --rm --no-deps verifier "$LOG_PROJECT"
+docker compose kill --signal SIGUSR2 app worker codex
+docker compose run --rm --no-deps verifier "$LOG_PROJECT" live
 # Reuse the reader volume and give the replacement worker a new container ID.
 docker compose stop alloy
 docker compose up -d --force-recreate worker

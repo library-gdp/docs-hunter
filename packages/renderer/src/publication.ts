@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { log } from "@hunter/data/log";
+import { failureReason, log } from "@hunter/data/log";
 import { reference, writeDocument, type Location } from "@hunter/data/files";
 import type { RenderResult } from "./index";
 import { validateHtml } from "./html";
@@ -44,6 +44,8 @@ async function commitPublication(db: Pool, id: string, result: RenderResult, max
   if ("code" in result && result.code === "CANCELLED") return false;
   const html = "html" in result ? validateHtml(result.html) : null;
   const code = "code" in result ? result.code : html ? null : "UNSAFE_HTML";
+  const reason = "code" in result && result.code === "PROVIDER_UNAVAILABLE"
+    ? failureReason(result.reason) : undefined;
   const client = await db.connect();
   try {
     await client.query("BEGIN");
@@ -57,13 +59,13 @@ async function commitPublication(db: Pool, id: string, result: RenderResult, max
       && row.attempt - row.deploy_interruptions < maxAttempts;
     const status = html ? "ready" : retry ? "queued" : "failed";
     const changed = await client.query(`
-      UPDATE jobs SET status=$2, lease_until=NULL, error_code=$3,
+      UPDATE jobs SET status=$2, lease_until=NULL, error_code=$3, failure_reason=$4,
         available_at=clock_timestamp()+interval '2 seconds'
       WHERE id=$1 AND lease_until>clock_timestamp()`,
-      [row.job_id, status, status === "failed" ? code : null]);
+      [row.job_id, status, status === "failed" ? code : null, status === "failed" ? reason : null]);
     await client.query("COMMIT");
     return changed.rowCount === 1 && {
-      jobId: row.job_id, number: row.attempt, provider: row.provider, status, code,
+      jobId: row.job_id, number: row.attempt, provider: row.provider, status, code, reason,
     };
   } catch (error) {
     await client.query("ROLLBACK");

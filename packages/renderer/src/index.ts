@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FailureReason } from "@hunter/data/log";
 
 export type Attempt = Readonly<{
   id: string;
@@ -13,7 +14,7 @@ type OpenError =
 type RenderErrorCode = OpenError | "INVALID_OUTPUT";
 export type CleanupError = "CLEANUP_TIMEOUT" | "CLEANUP_FAILED";
 export type RenderResult =
-  { html: string } | { code: RenderErrorCode; stage: "open" | "runTurn" };
+  { html: string } | { code: RenderErrorCode; stage: "open" | "runTurn"; reason?: FailureReason };
 type Deadline = Readonly<{ at: number; signal: AbortSignal }>;
 export interface Session {
   runTurn(
