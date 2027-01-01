@@ -178,3 +178,7 @@ ln -s "$candidate" "$candidate/active"
 mv -Tf "$candidate/active" current
 trap - EXIT
 echo "Active release $candidate"
+if [[ $RECOVERY != bootstrap ]]; then
+  bash "$OLDPWD/deploy/cleanup-release-images.sh" "$previous" ||
+    echo 'Warning: release image cleanup incomplete. Keeping the active release.' >&2
+fi

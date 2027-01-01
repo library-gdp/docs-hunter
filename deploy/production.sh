@@ -55,7 +55,7 @@ unset SMOKE_TOKEN AUTH_USERNAME AUTH_PASSWORD
 {
   printf '%s\n' "$recovery" "$SMOKE_TEST" "$database_url" "$payload"
   printf '%s\n' "$registry/$CONTAINER_REPOSITORY" "$tag"
-  tar -cf - deploy/{compose.yaml,deploy.sh,volume.sh,pull-latest.sh,smoke.mjs} -C "$config" "${settings[@]}"
+  tar -cf - deploy/{compose.yaml,deploy.sh,volume.sh,pull-latest.sh,cleanup-release-images.sh,smoke.mjs} -C "$config" "${settings[@]}"
 } |
   ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$PROD_KEY" \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \

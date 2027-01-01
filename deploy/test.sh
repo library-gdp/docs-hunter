@@ -5,7 +5,7 @@ for file in deploy/*.sh; do bash -n "$file"; done
 node --check deploy/smoke.mjs
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-cp -r deploy docs-hunter.yaml "$temp/"
+cp -R deploy docs-hunter.yaml "$temp/"
 mkdir -p "$temp/packages"
 ln -s "$PWD/packages/auth" "$temp/packages/auth"
 cd "$temp"
@@ -30,7 +30,12 @@ case "$1" in
   tag) ;;
   container)
     case "$*" in
-      'container ls -aq') echo container1 ;;
+      'container ls -aq')
+        if [[ -f $RELEASE_ROOT/release-images ]]; then printf 'running\nstopped\n'; else echo container1; fi ;;
+      'container inspect --format {{.Image}} running stopped')
+        [[ ${FAIL:-} != inspect ]] || exit 1
+        if [[ ${FAIL:-} == partial ]]; then printf 'sha256:%064d\n' 107; exit 0; fi
+        printf 'sha256:%064d\n' 107 108 ;;
       'container inspect --format {{.Image}} container1')
         [[ ${FAIL:-} != inspect ]] || exit 1
         echo sha256:active ;;
@@ -52,12 +57,25 @@ case "$1" in
   image)
     case "$2" in
       inspect)
+        if [[ $4 == '{{.Id}}' ]]; then
+          [[ ${FAIL:-} != pinned && $# == 8 ]] || exit 1
+          printf 'sha256:%064d\n' 103 104 101 102
+          exit 0
+        fi
         # Only the optional local cleanup inspects labels.
         [[ $5 == sha256:partial ]] || exit 1
         [[ $4 == *org.opencontainers.image.version*org.opencontainers.image.revision*io.github.library-gdp.docs-hunter.build* ]] || exit 1
         echo "$IMAGE_TAG:$IMAGE_REVISION:$IMAGE_BUILD" ;;
-      ls) cat "$RELEASE_ROOT/images" ;;
-      rm) [[ ${FAIL:-} != rm || $3 != docs-hunter-ci-app:* ]] ;;
+      ls)
+        if [[ $3 == --all ]]; then
+          [[ $* == 'image ls --all --no-trunc --digests --format {{.ID}} {{.Repository}} {{.Tag}} {{.Digest}}' ]] || exit 1
+          [[ ${FAIL:-} != inventory ]] || exit 1
+          if [[ -f $RELEASE_ROOT/release-images ]]; then
+            [[ $(readlink "$RELEASE_ROOT/current") != "$RELEASE_ROOT/release.previous" ]] || exit 1
+            printf '%s\n' "$(<"$RELEASE_ROOT/release-images")"
+          fi
+        else cat "$RELEASE_ROOT/images"; fi ;;
+      rm) [[ ${FAIL:-} != rm || ( $3 != docs-hunter-ci-app:* && $3 != --no-prune ) ]] ;;
       *) exit 1 ;;
     esac ;;
   push)
@@ -106,7 +124,7 @@ case "$1" in
   *) exit 1 ;;
 esac
 DOCKER
-cat > timeout <<'TIMEOUT'
+cat > ./timeout <<'TIMEOUT'
 #!/usr/bin/env bash
 set -eu
 if [[ ${CHECK_DATABASE:-} == 1 ]]; then
@@ -380,7 +398,7 @@ previous=$(readlink host/current)
 bash deploy/production.sh
 [[ $(readlink host/current) != "$previous" && -z $(ls -A host/tmp) ]]
 if grep -REq 'p@ss|p%40ss|secret-' host output; then exit 1; fi
-[[ $(grep -c 'pnpm migrate' host/log) == 1 && $(tail -1 host/log) == smoke ]]
+[[ $(grep -c 'pnpm migrate' host/log) == 1 && $(grep -v '^image ls ' host/log | tail -1) == smoke ]]
 if grep -wq db host/log; then exit 1; fi
 previous=$(readlink host/current)
 grep -Fxq "pull docker.io/org/docs-hunter-app:latest" host/log
@@ -394,6 +412,75 @@ grep -Fxq CODEX_HOME=/srv/login "$previous/production.env"
 grep -Fxq '  web: https://web.test' "$previous/docs-hunter.yaml"
 grep -Fxq '  max_content_bytes: 1048576' "$previous/docs-hunter.yaml"
 [[ $(stat -c %a "$previous/docs-hunter.yaml") == 644 ]]
+# Check the real SSH bundle and activation order with a shared Docker host.
+(
+  export RELEASE_ROOT=$temp/retention DEPLOY_TAG=latest-SNAPSHOT
+  mkdir -p retention/tmp
+  cp -R "$previous" retention/release.previous
+  touch -t 202501010000 retention/release.previous/images.env
+  digest() { printf 'sha256:%064d' "$1"; }
+  record() {
+    local dir=retention/release.$1 repo=${3:-org/docs-hunter}
+    mkdir "$dir"
+    printf '# latest\nAPP_IMAGE=docker.io/%s-app@%s\nCODEX_IMAGE=docker.io/%s-codex@%s\n' \
+      "$repo" "$(digest "$1")" "$repo" "$(digest "$2")" > "$dir/images.env"
+    touch -t 202401010000 "$dir/images.env"
+  }
+  record 1 2    # previous, also deployed earlier
+  record 3 4    # current, also deployed earlier
+  record 5 6    # digest-only and completely unnamed
+  record 7 8    # running and stopped containers
+  record 9 10   # tagged or shared with another repository
+  record 11 12  # different digests resolving to protected local IDs
+  record 13 14 other/docs-hunter
+  record 15 16
+  touch -t 202601010000 retention/release.15/images.env
+  cat > retention/release-images <<EOF
+$(digest 101) org/docs-hunter-app <none> $(digest 1)
+$(digest 2) <none> <none> <none>
+$(digest 3) <none> <none> <none>
+$(digest 104) org/docs-hunter-codex <none> $(digest 4)
+$(digest 105) org/docs-hunter-app <none> $(digest 5)
+$(digest 6) <none> <none> <none>
+$(digest 107) org/docs-hunter-app <none> $(digest 7)
+$(digest 108) org/docs-hunter-codex <none> $(digest 8)
+$(digest 109) org/docs-hunter-app latest $(digest 9)
+$(digest 110) org/docs-hunter-codex <none> $(digest 10)
+$(digest 110) other/service manual <none>
+$(digest 102) org/docs-hunter-app <none> $(digest 11)
+$(digest 103) org/docs-hunter-codex <none> $(digest 12)
+$(digest 113) other/docs-hunter-app <none> $(digest 13)
+$(digest 14) <none> <none> <none>
+$(digest 115) org/docs-hunter-app <none> $(digest 15)
+$(digest 117) org/docs-hunter-app <none> $(digest 17)
+$(digest 118) <none> <none> <none>
+EOF
+  for failure in smoke inventory pinned inspect partial rm none; do
+    ln -sfn "$RELEASE_ROOT/release.previous" retention/current
+    : > retention/log
+    if [[ $failure == smoke ]]; then
+      if FAIL=smoke bash deploy/production.sh >output 2>&1; then exit 1; fi
+      [[ $(readlink retention/current) == "$RELEASE_ROOT/release.previous" ]]
+      if grep -q '^image ' retention/log; then exit 1; fi
+      continue
+    fi
+    REMOTE_PATH="$temp/no-node" SMOKE_TEST=false FAIL=$failure bash deploy/production.sh >output 2>&1
+    [[ $(readlink retention/current) != "$RELEASE_ROOT/release.previous" ]]
+    if grep -q 'Restoring' output; then exit 1; fi
+    if [[ $failure != none ]]; then grep -q 'Warning: release image cleanup' output; fi
+    if [[ $failure == none || $failure == rm ]]; then
+      diff -u - <(grep '^image rm' retention/log | sort) <<EOF
+image rm --no-prune org/docs-hunter-app@$(digest 5)
+image rm --no-prune $(digest 6)
+EOF
+    elif grep -q '^image rm' retention/log; then exit 1; fi
+  done
+  current_refs="org/docs-hunter-app@$(digest 3) org/docs-hunter-codex@$(digest 4)"
+  previous_refs="org/docs-hunter-app@$(digest 1) org/docs-hunter-codex@$(digest 2)"
+  grep -Fxq "image inspect --format {{.Id}} $current_refs $previous_refs" retention/log
+  if grep -q 'Warning:' output; then exit 1; fi
+  [[ -f retention/release.5/images.env && -f retention/release.previous/images.env ]]
+)
 # The DB-only release cannot be replaced by a normal build. Exercise the
 # explicit transition under the real SSH framing and deployment lock.
 (
