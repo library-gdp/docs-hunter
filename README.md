@@ -84,6 +84,7 @@ CI는 프로젝트와 MCP 서버에 같은 버전을 적용한다. [검증과 �
 [Jenkins 운영 배포](deploy/README.md#운영-배포-절차)에서 `USE_LATEST_SNAPSHOT`을 해제하면 최근에 게시한 일반 버전(`latest`)을 배포한다.
 선택하면 스냅샷을 포함해 가장 최근에 게시한 빌드(`latest-SNAPSHOT`)를 배포한다.
 Jenkins는 커밋이나 이미지 라벨을 비교하지 않고 선택한 태그로 받은 두 이미지의 다이제스트를 고정한다. 두 저장소의 태그 갱신이 끝난 뒤 배포한다.
+배포 성공 후 운영 호스트에는 현재와 직전 릴리스의 이미지를 보관하고 [더 오래된 미사용 이미지를 정리](deploy/README.md#운영-호스트의-이미지-정리)한다.
 운영 스모크 테스트는 일반 배포에서 `SMOKE_TEST`를 선택한 경우에만 실행한다.
 Jenkins는 `WEB_URL`을 [설정 파일](docs-hunter.yaml)의 `auth.web`에 기록한다. 수동 배포 시에는 이 값에 서비스 HTTPS 주소를 지정하고
 `renderer.provider`를 `codex`로 유지한다. 호스트의 TLS 프록시는 원래 Host와 요청 경로를

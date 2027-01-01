@@ -13,7 +13,7 @@
 의존성을 설치하기 전에 [publish.sh](../deploy/publish.sh)의 `--check` 모드에서 Docker Buildx로 앱과 Codex의 버전 태그를 조회한다. 두 태그가 모두 없다고 확인한 경우에만 진행한다. 조회 오류가 나면 중단한다. 대문자 `-SNAPSHOT`으로 끝나는 버전은 Git과 레지스트리의 중복 검사를 생략한다. 같은 스냅샷을 다시 빌드할 때 버전 변경이 없으면 기존 커밋을 사용한다.
 
 1. [package.json](../package.json)의 Node와 pnpm 버전을 사용한다. Corepack으로 pnpm을 활성화하고 `pnpm install --frozen-lockfile`로 의존성을 설치한다. 인수 테스트에 고정된 Playwright 버전에 맞춰 Chromium과 시스템 의존성을 설치한다.
-2. [deploy/test.sh](../deploy/test.sh)가 두 공용 태그의 게시와 선택, 호스트 Node.js 없이 진행하는 일반 배포, 다이제스트 고정, 배포 복구와 스모크 동작을 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
+2. [deploy/test.sh](../deploy/test.sh)가 두 공용 태그의 게시와 선택, 호스트 Node.js 없이 진행하는 일반 배포, 다이제스트 고정, 배포 복구, 스모크 동작과 배포 성공 후 이미지 정리를 검사한다. 외부 서비스와 운영 호스트는 모의 처리한다.
 3. [deploy/check.sh](../deploy/check.sh)가 [Compose 설정 검사](../deploy/compose-test.mjs)와 타입 검사를 실행한다. [Alloy](../deploy/alloy/README.md)의 예제 환경으로 마운트와 `app-services` 연결을 검사하고, 수집 계정 없이 내부 Loki 주소로 전송하도록 설정했는지 확인한다. Jenkins의 릴리스 교체 및 복구 대상은 기존 세 서비스다. 임시 PostgreSQL 17 컨테이너의 접속 주소를 `TEST_DATABASE_URL`로 전달해 `pnpm test`를 실행하고 종료 시 DB 컨테이너를 정리한다.
 
 ### Images
@@ -78,6 +78,12 @@ Jenkins가 생성하는 릴리스의 `images.env` 첫 줄에는 `# latest` 또�
 전환 시 운영자가 쓰기를 차단한다. Jenkins는 SSH로 `volume` 모드를 전달한다. [volume.sh](../deploy/volume.sh)가 이전 앱의 DB 주소, 대기열과 볼륨 여유 공간을 확인하고 서비스를 중지한다. 작업 상태와 여유 공간을 다시 확인하고 이관 전 문서의 SHA-256을 계산한 뒤 마이그레이션을 시작한다. 이후 모든 버전의 파일을 다시 읽어 비교하고 서비스 기동과 선택적 스모크를 거쳐 `current`를 갱신한다. 서비스 중지부터 마이그레이션 호출 직전까지 실패하면 이전 릴리스 기동을 시도한다. 호출 이후에는 구버전이 동작하지 않을 수 있으므로 서비스를 중지하고 운영자 복구를 요청한다.
 
 일반 배포와 최초 설치에서는 기존 PostgreSQL에 마이그레이션을 실행하고 서비스를 갱신한다. 최초 설치는 Compose 준비 확인 후 [첫 계정과 프로젝트 권한 설정](../apps/mcp/src/bootstrap.ts)에 성공해야 `current`를 갱신한다. `SMOKE_PROJECT`는 사용하지 않는다. 일반 배포는 [운영 절차](../deploy/README.md)에 따라 기존 워커 종료 후 중단된 렌더링을 다시 대기열에 넣는다. 서비스 준비 확인 후 `current`를 갱신한다. `SMOKE_TEST`를 선택하면 운영 스모크까지 성공해야 `current`를 갱신한다. 원격 명령이 실패하면 빌드도 실패한다. 이미 게시한 이미지와 보관한 파일은 유지된다.
+
+### 배포 성공 후 로컬 이미지 정리
+
+최초 설치를 제외하고 `current`를 교체한 뒤 복구 트랩을 해제하고 배포 잠금 안에서 [cleanup-release-images.sh](../deploy/cleanup-release-images.sh)를 실행한다. 새 `current`와 교체 직전의 릴리스를 보관한다. 직전 릴리스의 `images.env`보다 수정 시각이 앞선 배포 기록에서 같은 앱·Codex 저장소의 다이제스트만 정리 대상으로 삼는다.
+
+Docker의 로컬 이미지 ID는 레지스트리 다이제스트와 다를 수 있다. 두 릴리스의 이미지와 중지된 컨테이너를 포함한 모든 컨테이너의 이미지 ID를 확인해 보호한다. 태그나 다른 저장소의 참조가 남은 이미지도 보호한다. 저장소 이름이 사라진 이미지는 전체 ID와 배포 기록의 다이제스트가 일치해야 한다. 삭제는 `docker image rm --no-prune`으로 개별 실행한다. 조회 실패 시 삭제를 생략하고, 정리 오류는 경고로 기록해 배포 성공 상태를 유지한다.
 
 ## 실패와 종료 처리
 
