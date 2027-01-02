@@ -16,6 +16,7 @@ FROM base AS build-web
 RUN --mount=type=cache,target=/pnpm pnpm --filter @hunter/web... install --frozen-lockfile --store-dir /pnpm
 COPY packages/auth/src packages/auth/src
 COPY packages/data/src packages/data/src
+COPY packages/renderer/src packages/renderer/src
 COPY apps/web apps/web
 RUN pnpm --filter @hunter/web build && rm -rf apps/web/.next/cache
 

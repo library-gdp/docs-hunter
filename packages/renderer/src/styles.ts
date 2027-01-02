@@ -1,4 +1,4 @@
-// Only this stylesheet and the identifier-derived anchors enter the fragment.
+// The renderer supplies fixed styles and identifier-derived anchors.
 // The host sizes its iframe to the full document, not the visible browser window.
 export const interactiveStyles = `<style>
 body:has(dialog, [popover]) { min-height: 440px }
@@ -59,4 +59,51 @@ pre .keyword { color: #c4b5fd }
 pre .string { color: #86efce }
 pre .comment { color: #a3bdcf }
 pre .number { color: #fcd489 }
+</style>`;
+
+export const diagramStyles = `<style>
+.diagram {
+  container-type: inline-size;
+  margin: 18px 0; color: #203746; font: 14px/1.5 system-ui, sans-serif;
+  background: #fff; border: 1px solid #d1dfe5; border-radius: 14px; overflow: hidden;
+}
+.diagram-bar {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid #dce6eb;
+}
+.diagram-bar strong { font-size: 15px; overflow-wrap: anywhere }
+.diagram-controls:not([hidden]) { display: flex; align-items: center; gap: 4px; margin-left: auto }
+.diagram-controls output { min-width: 4em; font: 600 13px system-ui; text-align: center; font-variant-numeric: tabular-nums }
+.diagram-controls button {
+  background: #fff; color: #224357; font: 500 20px/1 system-ui; cursor: pointer;
+  padding: 0; min-width: 34px; height: 34px; border: 1px solid #cfdee4; border-radius: 8px;
+}
+.diagram-controls button:last-child { font: 600 13px system-ui; margin-left: 4px; padding: 0 10px }
+.diagram-controls button:hover { background: #e5f5f1; color: #065f55; border-color: #74b7aa }
+.diagram :focus-visible { outline: 2px solid #08796a; outline-offset: -2px }
+.diagram svg {
+  display: block; background: radial-gradient(#dce6eb 1px, transparent 1px) center / 16px 16px #f7fafb;
+  font: 600 15px system-ui, sans-serif; text-anchor: middle; fill: #203746;
+}
+.diagram svg[tabindex] { cursor: grab; touch-action: none; user-select: none }
+.diagram svg[tabindex]:active { cursor: grabbing }
+.diagram svg + svg { display: none }
+@container (max-width: 480px) {
+  .diagram svg:has(+ svg) { display: none }
+  .diagram svg + svg { display: block }
+  .diagram-bar { padding: 10px }
+}
+.diagram .links { stroke: #557487; stroke-width: 1.6; stroke-linejoin: round; fill: none }
+.diagram rect { fill: white; stroke: #a6bdcd; stroke-width: 1.5 }
+.diagram .start rect { fill: #d8f5eb; stroke: #31947e }
+.diagram .start text { fill: #075749 }
+.diagram .end rect { fill: #24475b; stroke: #24475b }
+.diagram .end text { fill: white }
+.diagram .labels rect { fill: #f7fafb; stroke: #dce6eb; stroke-width: 1 }
+.diagram .labels text { font-size: 13px; font-weight: 500; fill: #354f61 }
+.diagram-hint { font-size: 12px; padding: 7px 14px; color: #546877; border-top: 1px solid #dce6eb }
+@media print {
+  .diagram { break-inside: avoid }
+  .diagram .diagram-controls, .diagram-hint { display: none }
+}
 </style>`;

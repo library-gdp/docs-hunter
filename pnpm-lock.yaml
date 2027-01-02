@@ -123,6 +123,9 @@ importers:
       '@hunter/data':
         specifier: workspace:*
         version: link:../../packages/data
+      '@hunter/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
       next:
         specifier: 16.5.3
         version: 16.5.3(@playwright/test@1.66.0)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -135,6 +138,9 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      svg-pan-zoom:
+        specifier: 3.6.2
+        version: 3.6.2
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -268,6 +274,9 @@ importers:
 
   packages/renderer:
     dependencies:
+      '@dagrejs/dagre':
+        specifier: 3.0.0
+        version: 3.0.0
       '@hunter/data':
         specifier: workspace:*
         version: link:../data
@@ -277,6 +286,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      svg-pan-zoom:
+        specifier: 3.6.2
+        version: 3.6.2
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -296,6 +308,12 @@ packages:
   '@alloc/quick-lru@5.3.0':
     resolution: {integrity: sha512-U4+70Pc5ZS9osnCBCE5Jha/ciHM+Yp+CNMNC/7HvYbNRk1Ldd+f7qO65W5qfhu/TCv+/ozljlXXe9Nj8419DMA==}
     engines: {node: '>=10'}
+
+  '@dagrejs/dagre@3.0.0':
+    resolution: {integrity: sha512-ZzhnTy1rfuoew9Ez3EIw4L2znPGnYYhfn8vc9c4oB8iw6QAsszbiU0vRhlxWPFnmmNSFAkrYeF1PhM5m4lAN0Q==}
+
+  '@dagrejs/graphlib@4.0.1':
+    resolution: {integrity: sha512-IvcV6FduIIAmLwnH+yun+QtV36SC7mERqa86aClNqmMN09WhmPPYU8ckHrZBozErf+UvHPWOTJYaGYiIcs0DgA==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -1834,6 +1852,9 @@ packages:
       babel-plugin-macros:
         optional: true
 
+  svg-pan-zoom@3.6.2:
+    resolution: {integrity: sha512-JwnvRWfVKw/Xzfe6jriFyfey/lWJLq4bUh2jwoR5ChWQuQoOH8FEh1l/bEp46iHHKHEJWIyFJETbazraxNWECg==}
+
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
@@ -2071,6 +2092,12 @@ packages:
 snapshots:
 
   '@alloc/quick-lru@5.3.0': {}
+
+  '@dagrejs/dagre@3.0.0':
+    dependencies:
+      '@dagrejs/graphlib': 4.0.1
+
+  '@dagrejs/graphlib@4.0.1': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -3363,6 +3390,8 @@ snapshots:
     dependencies:
       client-only: 0.0.1
       react: 19.3.1
+
+  svg-pan-zoom@3.6.2: {}
 
   tailwindcss@4.3.5: {}
 

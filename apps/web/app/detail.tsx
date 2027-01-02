@@ -28,18 +28,34 @@ const errors: Record<string, string> = {
   UNSAFE_HTML: '안전하지 않은 HTML이 포함되어 게시를 차단했습니다.',
 }
 
-function fitDocumentHeight(iframe: HTMLIFrameElement) {
+function mountDocument(iframe: HTMLIFrameElement) {
+  let current: Document | undefined
+  let unmount: (() => void) | undefined
   const observer = new ResizeObserver(([entry]) => {
     iframe.style.height = Math.ceil(entry.contentRect.height) + 'px'
   })
   function observeBody() {
+    const doc = iframe.contentDocument
+    if (!doc?.body || doc === current) return
     observer.disconnect()
-    const body = iframe.contentDocument?.body
-    if (body) observer.observe(body)
+    unmount?.()
+    unmount = undefined
+    current = doc
+    observer.observe(doc.body)
+    // Run the app's own viewer in the parent. Stored scripts never run in the frame.
+    if (doc.querySelector('.diagram > svg')) {
+      Promise.all([import('@hunter/renderer/diagram-viewer'), import('svg-pan-zoom')])
+        .then(([{ mountDiagrams }, { default: panZoom }]) => {
+          if (current === doc) unmount = mountDiagrams(doc, panZoom)
+        })
+        .catch(() => { /* The static SVG remains readable if the viewer cannot load. */ })
+    }
   }
   iframe.addEventListener('load', observeBody)
   observeBody()
   return () => {
+    current = undefined
+    unmount?.()
     iframe.removeEventListener('load', observeBody)
     observer.disconnect()
   }
@@ -50,9 +66,9 @@ function Rendered({ doc }: { doc: Version }) {
     return (
       <iframe
         title="문서 본문"
-        ref={fitDocumentHeight}
+        ref={mountDocument}
         sandbox="allow-same-origin"
-        srcDoc={frame + doc.html}
+        srcDoc={frame + doc.html?.split('<script type="module" data-diagrams>', 1)[0]}
         className="block w-full border-0"
       />
     )
