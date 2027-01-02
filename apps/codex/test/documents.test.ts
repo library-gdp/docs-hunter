@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Batch } from "@hunter/renderer";
 import { Pool } from "pg";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { DocumentService, provisionProject } from "@hunter/data";
@@ -46,6 +47,40 @@ async function documentFixture() {
   return { db, home, actor, service, submit };
 }
 
+function documentTransport(home: string, batch: Batch) {
+  return new StdioClientTransport({
+    command: process.execPath,
+    cwd: join(import.meta.dirname, "../agents"),
+    args: ["--import", "tsx", "mcp/documents.ts"],
+    env: { HUNTER_SESSION: writeSession(home, batch) },
+  });
+}
+
+it.skipIf(!process.env.TEST_DATABASE_URL)("embeds the render skill's own viewer once through finish_document", async () => {
+  const { db, home, actor, service, submit } = await documentFixture();
+  const { projectId, documentId, versionId } = await submit("diagrams");
+  const skill = new URL("../agents/.agents/skills/render/", import.meta.url);
+  const viewer = await readFile(new URL("scripts/diagram-viewer.js", skill), "utf8");
+  const graph = '<div class="diagram">{"title":"Flow","nodes":[["a","Start"],["b","End"]],"edges":[["a","b"]]}</div>';
+  await new Queue(db, 1).dispatch({
+    name: "codex", async ready() { return true; }, async cleanup() {},
+    async dispatch(batch) {
+      const client = new Client({ name: "test", version: "1" });
+      try {
+        await client.connect(documentTransport(home, batch));
+        const result = await client.callTool({ name: "finish_document", arguments: { index: 0, html: graph + graph } });
+        expect(result.isError).toBeFalsy();
+      } finally {
+        await client.close();
+      }
+    },
+  });
+  const published = await service.version(actor, { projectId, documentId, versionId });
+  expect(published.status).toBe("ready");
+  expect(published.html?.split(viewer)).toHaveLength(2);
+  expect(published.html?.match(/<script\b/g)).toHaveLength(1);
+}, 15000);
+
 it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the bundled MCP in isolation", async () => {
   const { db, home, actor, service, submit } = await documentFixture();
   const client = new Client({ name: "test", version: "1" });
@@ -58,12 +93,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("publishes each document through the b
       async dispatch(batch) {
         expect(batch.documents).toHaveLength(3);
         expect(batch.documents[0].rawRef).toContain("/task-document/raw/한글/");
-        await client.connect(new StdioClientTransport({
-          command: process.execPath,
-          cwd: join(import.meta.dirname, "../agents"),
-          args: ["--import", "tsx", "mcp/documents.ts"],
-          env: { HUNTER_SESSION: writeSession(home, batch) },
-        }));
+        await client.connect(documentTransport(home, batch));
         expect(client.getServerVersion()).toMatchObject({ name: "documents", version: manifest.version });
         const read = await client.callTool({ name: "read_document", arguments: { index: 0 } });
         expect(JSON.stringify(read.content)).toContain("raw-");

@@ -44,7 +44,7 @@ function mountDocument(iframe: HTMLIFrameElement) {
     observer.observe(doc.body)
     // Run the app's own viewer in the parent. Stored scripts never run in the frame.
     if (doc.querySelector('.diagram > svg')) {
-      Promise.all([import('@hunter/renderer/diagram-viewer'), import('svg-pan-zoom')])
+      Promise.all([import('@hunter/diagram-viewer'), import('svg-pan-zoom')])
         .then(([{ mountDiagrams }, { default: panZoom }]) => {
           if (current === doc) unmount = mountDiagrams(doc, panZoom)
         })

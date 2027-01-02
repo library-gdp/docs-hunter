@@ -139,7 +139,7 @@ export function withDiagramViewer(content: string) {
     const require = createRequire(import.meta.url);
     const license = readFileSync(require.resolve("svg-pan-zoom/LICENSE"), "utf8");
     const library = readFileSync(require.resolve("svg-pan-zoom/dist/svg-pan-zoom.min.js"), "utf8");
-    const controls = readFileSync(new URL("./diagram-viewer.js", import.meta.url), "utf8");
+    const controls = readFileSync(require.resolve("@hunter/diagram-viewer"), "utf8");
     viewer = `<script type="module" data-diagrams>/*${license}*/
 ${library}
 ${controls}

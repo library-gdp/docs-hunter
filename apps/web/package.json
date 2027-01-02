@@ -12,7 +12,7 @@
   "dependencies": {
     "@hunter/auth": "workspace:*",
     "@hunter/data": "workspace:*",
-    "@hunter/renderer": "workspace:*",
+    "@hunter/diagram-viewer": "file:../codex/agents/.agents/skills/render/scripts",
     "next": "16.5.3",
     "pg": "8.23.1",
     "react": "19.3.1",

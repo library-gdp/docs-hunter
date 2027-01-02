@@ -82,9 +82,11 @@ in an escaped pre > code block, optionally inside details.
   Keep each JSON block within 16,384 characters.
   Split large diagrams at meaningful boundaries or use a table if the
   relationships cannot be represented faithfully.
-- Submit only the fragment. The publisher lays out the SVG and embeds the
-  library and controls for zooming, panning and fitting the diagram in the
-  same HTML file. Never supply SVG, scripts, imports, CDN links or side files.
+- Submit only the fragment to `finish_document`. After validation the publisher
+  lays out the SVG with Dagre and embeds svg-pan-zoom and this skill's
+  [diagram viewer](scripts/diagram-viewer.js) once in the same HTML file.
+  The browser runs the viewer for zoom, pan and fit. Never run the script in
+  the session or paste scripts, SVG, imports or external links into the fragment.
 
 ## Other interactions
 

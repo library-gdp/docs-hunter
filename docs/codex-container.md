@@ -24,11 +24,14 @@ flowchart LR
 |---|---|
 | [AGENTS.md](../apps/codex/agents/AGENTS.md) | 문서별 읽기·게시 순서와 입력 처리 지침 |
 | [.agents/skills/render/SKILL.md](../apps/codex/agents/.agents/skills/render/SKILL.md) | 게이트웨이가 `$render`로 호출하는 HTML 렌더링 스킬 |
+| [.agents/skills/render/scripts/diagram-viewer.js](../apps/codex/agents/.agents/skills/render/scripts/diagram-viewer.js) | 다이어그램의 확대·축소, 이동과 전체 보기를 처리하는 브라우저 스크립트 |
 | [.codex/agents/reviewer.toml](../apps/codex/agents/.codex/agents/reviewer.toml) | 명시적으로 검토를 요청할 때 사용할 서브에이전트 |
 | [.codex/config.toml](../apps/codex/agents/.codex/config.toml) | 프로젝트의 서브에이전트 설정과 문서 MCP 실행 명령 |
 | [mcp/documents.ts](../apps/codex/agents/mcp/documents.ts) | 문서 읽기와 결과 게시를 담당하는 stdio MCP 서버 |
 
 Codex CLI 0.180.0이 프로젝트에서 지침, 스킬, 서브에이전트와 MCP 설정을 직접 찾는다. 스킬과 서브에이전트를 추가할 때는 같은 구조로 파일을 넣는다. 새 MCP 서버는 프로젝트의 `.codex/config.toml`에 등록한다. [이미지 검사](../deploy/check-images.sh)가 숨김 디렉터리까지 원본과 재귀 비교한다. 이 디렉터리에 비밀값과 개인 설정을 넣지 않는다.
+
+다이어그램 뷰어는 렌더링 스킬의 `scripts/` 디렉터리를 로컬 패키지 `@hunter/diagram-viewer`로 설치해 게시 모듈과 웹이 공유한다. 이미지 빌드 시 의존성 설치 단계에만 하네스를 읽기 전용으로 마운트한다. 앱에는 뷰어 패키지만 남고 Codex 이미지에는 하네스 전체도 복사한다. 뷰어 변경 시 두 이미지를 함께 다시 빌드한다.
 
 ## 세션 격리
 

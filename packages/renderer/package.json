@@ -2,16 +2,14 @@
   "name": "@hunter/renderer",
   "private": true,
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./diagram-viewer": "./src/diagram-viewer.js"
-  },
+  "exports": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.0.0",
     "@hunter/data": "workspace:*",
+    "@hunter/diagram-viewer": "file:../../apps/codex/agents/.agents/skills/render/scripts",
     "parse5": "8.1.1",
     "pg": "8.23.1",
     "svg-pan-zoom": "3.6.2",
