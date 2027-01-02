@@ -168,10 +168,10 @@ Codex 어댑터는 아래 두 인터페이스를 구현한다. `AgentProvider`�
 
 워커에서 판정하는 `LEASE_EXPIRED`는 재시도 대상이며 HTML 검증 위반인 `UNSAFE_HTML`은 즉시 실패다. 정리 오류는 별도 운영 기록으로만 남긴다. [렌더링 로그](rendering.md#작업-로그)의 내부 사유 `reason`은 진단에만 사용한다. 재시도 여부는 기존 오류 코드와 시도 한도로 판단한다.
 
-- **재시도** — 현재 시도 번호가 `max_attempts`보다 작으면 지연 후 `queued`로 돌린다. 다음 선점에서 새 시도 ID와 세션을 사용한다. 한도에 도달하거나 즉시 실패하면 `failed`로 종료하고 원문을 유지한다.
-- **게시** — 워커는 [HTML 허용 목록과 격리 규칙](rendering.md#원문과-출력-경계)에 따라 파서로 검증한다. 스크립트, 이벤트 속성, 외부 리소스가 있으면 게시를 거절한다. 검증된 HTML 저장과 `ready` 전환은 한 트랜잭션에서 처리한다.
-- **경합** — 워커가 성공 또는 실패를 기록할 때는 `rendering` 상태, 유효 임대, 시도 번호 일치를 모두 확인한다. 만료된 시도는 회수 작업이 만료와 번호를 다시 확인해 처리한다. 이전 시도의 늦은 응답은 새 시도의 상태를 바꾸지 못한다.
-- **외부 조회** — 권한을 확인한 뒤 [상태 조회 도구](architecture.md#도구)는 `failed`일 때만 공개용 `errorCode`를 추가한다. `RENDER_TIMEOUT`, `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `INVALID_OUTPUT`, `LEASE_EXPIRED`, `UNSAFE_HTML`만 허용하고 취소 신호, 내부 단계, 벤더 메시지, 세션 정보는 전달하지 않는다. 웹에서는 대기·처리·실패 중에도 원문을 읽을 수 있다.
+- **재시도** — 배포 중단 횟수를 뺀 `attempt - deploy_interruptions`가 `max_attempts`보다 작으면 `queued`로 돌리고 2초 뒤부터 다시 배정한다. 다음 선점에서 새 시도 ID와 세션을 사용한다. 한도에 도달하거나 즉시 실패하면 `failed`로 종료하고 원문을 유지한다.
+- **게시** — 게시 모듈은 [HTML 허용 목록과 격리 규칙](rendering.md#원문과-출력-경계)에 따라 파서로 검증한다. 스크립트, 이벤트 속성, 외부 리소스가 있으면 게시를 거절한다. [시도별 HTML 파일을 저장한 뒤](data-architecture.md#게시와-조회) 임대가 여전히 유효할 때만 `ready` 전환을 커밋한다.
+- **경합** — 게시 모듈은 성공 또는 실패를 기록할 때 `rendering` 상태, 유효 임대, 시도 번호 일치를 모두 확인한다. 만료된 시도는 회수 작업이 만료와 번호를 다시 확인해 처리한다. 이전 시도의 늦은 응답은 새 시도의 상태를 바꾸지 못한다.
+- **외부 조회** — [상태 조회 도구](mcp.md#get_render_status)는 권한을 확인한 뒤 `failed`일 때만 공개용 `errorCode`를 추가한다. `RENDER_TIMEOUT`, `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `INVALID_OUTPUT`, `LEASE_EXPIRED`, `UNSAFE_HTML`만 허용하고 취소 신호, 내부 단계, 벤더 메시지, 세션 정보는 전달하지 않는다. 웹에서는 대기·처리·실패 중에도 원문을 읽을 수 있다.
 
 ## 어댑터 계약 테스트
 
