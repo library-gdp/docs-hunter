@@ -1,4 +1,5 @@
-import type { DefaultTreeAdapterTypes } from "parse5";
+import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { renderDiagram } from "./diagram";
 import { interactiveStyles } from "./styles";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -25,7 +26,7 @@ export function checkAttributes(tag: string, attrs: Element["attrs"]) {
         if (name === "aria-label" && label(value)) continue;
         break;
       case "div":
-        if (name === "class" && value === "tabs") continue;
+        if (name === "class" && (value === "tabs" || value === "diagram")) continue;
         if (name === "id" && identifier.test(value)) continue;
         if (name === "popover" && (value === "" || value === "auto")) continue;
         break;
@@ -55,6 +56,7 @@ export function prepareInteractions(nodes: Child[]) {
   const closed = new Set<string>();
   const toggled = new Set<string>();
   let styled = false;
+  let diagrams = 0;
 
   function visit(node: Child, modal?: string) {
     if (!("tagName" in node)) return;
@@ -63,6 +65,14 @@ export function prepareInteractions(nodes: Child[]) {
     if (id) {
       if (targets.has(id)) reject();
       targets.add(id);
+    }
+    if (tag === "div" && attr(node, "class") === "diagram") {
+      const [data] = node.childNodes;
+      if (node.attrs.length !== 1 || node.childNodes.length !== 1 || !("value" in data)) reject();
+      if (++diagrams > 8) reject();
+      // Only the generated SVG and controls may bypass the model's tag allowlist.
+      node.childNodes = parseFragment(renderDiagram(data.value, diagrams)).childNodes;
+      return;
     }
     if (node.attrs.length || ["dialog", "button", "details", "summary"].includes(tag)) styled = true;
 
@@ -114,5 +124,5 @@ export function prepareInteractions(nodes: Child[]) {
   if (opened.size !== dialogs.size || toggled.size !== popovers.size) reject();
   for (const id of dialogs) if (!opened.has(id) || !closed.has(id)) reject();
   for (const id of popovers) if (!toggled.has(id)) reject();
-  return styled ? interactiveStyles : "";
+  return { styles: styled ? interactiveStyles : "", diagrams };
 }

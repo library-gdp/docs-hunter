@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import type { Receipt } from '@hunter/data'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { expect, type Page } from '@playwright/test'
@@ -219,6 +221,67 @@ test('MCP 접수부터 게시, 탐색, 접근 제어와 연결 해제까지', as
     await body.locator('summary').last().click()
     await expect(body.getByText('검증 단계')).toBeVisible()
     await expect(body.getByText('빌드 단계')).toBeHidden()
+  })
+
+  await test.step('웹과 오프라인 HTML에서 다이어그램을 확대하고 이동한다', async () => {
+    const doc = await upload(sdk, { ...workflow, requestId: 'diagram', content: 'DIAGRAM_HTML' })
+    await page.goto(doc.url)
+    const body = page.frameLocator('iframe[sandbox="allow-same-origin"]')
+    const diagram = body.locator('.diagram').first()
+    const svg = diagram.getByRole('img', { name: '게시 과정' })
+    const viewport = svg.locator('.svg-pan-zoom_viewport')
+    await expect(svg).toHaveAttribute('tabindex', '0')
+    await expect(body.locator('script')).toHaveCount(0)
+    const transform = () => viewport.evaluate(el => {
+      const matrix = (el as SVGGElement).transform.baseVal.getItem(0).matrix
+      return [matrix.a, matrix.e, matrix.f].map(n => Math.round(n * 100))
+    })
+    const initial = await transform()
+    await diagram.getByRole('button', { name: '확대' }).click()
+    await expect(diagram.locator('output')).toHaveText('125%')
+    await expect.poll(async () => (await transform())[0]).toBeGreaterThan(initial[0])
+    const zoomed = await transform()
+    // Playwright's mouse.move drag detection needs timers inside the script-free frame.
+    await svg.dispatchEvent('mousedown', { clientX: 120, clientY: 100, buttons: 1 })
+    await svg.dispatchEvent('mousemove', { clientX: 165, clientY: 120, buttons: 1 })
+    await svg.dispatchEvent('mouseup', { clientX: 165, clientY: 120 })
+    await expect.poll(async () => (await transform())[1]).toBeGreaterThan(zoomed[1])
+    await diagram.getByRole('button', { name: '전체 보기' }).click()
+    await expect.poll(transform).toEqual(initial)
+    await body.locator('summary').click()
+    const second = body.getByRole('img', { name: '오류 처리' })
+    await expect(second).toHaveAttribute('tabindex', '0')
+    await second.press('-')
+    await expect(body.locator('output').last()).toHaveText('80%')
+    await expect(diagram.locator('output')).toHaveText('100%')
+
+    const [resourceHtml] = (await sdk.readResource(resource(doc, 'html'))).contents
+    if (!('text' in resourceHtml)) throw Error('Expected HTML text')
+    const file = test.info().outputPath('document.html')
+    await writeFile(file, resourceHtml.text)
+    const offline = await browser.newPage({ offline: true })
+    const requests: string[] = []
+    offline.on('request', request => requests.push(request.url()))
+    try {
+      const url = pathToFileURL(file).href
+      await offline.goto(url)
+      await expect(offline.locator('script')).toHaveCount(1)
+      const image = offline.getByRole('img', { name: '게시 과정' })
+      const height = (await image.boundingBox())!.height
+      await offline.setViewportSize({ width: 365, height: 760 })
+      await expect.poll(async () => (await image.boundingBox())!.height).toBeGreaterThan(height)
+      await offline.getByRole('button', { name: '축소' }).click()
+      await expect(offline.locator('output').first()).toHaveText('80%')
+      await image.press('0')
+      await expect(offline.locator('output').first()).toHaveText('100%')
+      await image.dispatchEvent('wheel', { deltaY: -100 })
+      await expect(offline.locator('output').first()).toHaveText('100%')
+      await image.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true })
+      await expect(offline.locator('output').first()).not.toHaveText('100%')
+      expect(requests).toEqual([url])
+    } finally {
+      await offline.close()
+    }
   })
 
   await test.step('권한 없는 계정에 작업, 버전, 디렉토리 또는 원문 정보가 노출되지 않는다', async () => {

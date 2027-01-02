@@ -8,6 +8,13 @@ await serve(
       async open() {
         return {
           async runTurn(_instructions, _prompt, { content }, { signal }) {
+            if (content === "DIAGRAM_HTML")
+              return {
+                html: `<div class="diagram">{"title":"게시 과정","nodes":[["a","접수"],["b","검증"],["c","게시"]],
+                  "edges":[["a","b"],["b","c","통과"]]}</div>
+                  <details><summary>실패 경로</summary><div class="diagram">{"title":"오류 처리",
+                  "nodes":[["a","검증"],["b","실패"]],"edges":[["a","b","거부"]]}</div></details>`,
+              };
             if (content === "INTERACTIVE_HTML")
               return {
                 html: `<button commandfor="build" command="show-modal">build.sh</button>

@@ -1,5 +1,6 @@
 import { Tokenizer, type TokenHandler, parseFragment, serialize } from "parse5";
 import { checkAttributes, prepareInteractions } from "./interactive";
+import { withDiagramViewer } from "./diagram";
 
 const tags = new Set(
   "h1 h2 h3 h4 h5 h6 p br hr ul ol li dl dt dd strong em b i s kbd samp sub sup blockquote pre code table caption thead tbody tfoot tr th td section div span details summary button dialog".split(
@@ -35,7 +36,9 @@ export function validateHtml(html: string): string | null {
     ).write(html, true);
     const fragment = parseFragment(html, { onParseError: reject });
     if (!fragment.childNodes.some((node) => "tagName" in node)) return null;
-    return prepareInteractions(fragment.childNodes) + serialize(fragment);
+    const { styles, diagrams } = prepareInteractions(fragment.childNodes);
+    const content = styles + serialize(fragment);
+    return diagrams ? withDiagramViewer(content) : content;
   } catch {
     return null;
   }

@@ -50,3 +50,72 @@ it("rejects invalid control relationships and untrusted attributes and styles", 
     '<summary>unattached</summary>',
   ]) expect(validateHtml(html), html).toBeNull();
 });
+
+const diagramExample = skill.split("```html\n")[2].split("\n```")[0];
+const graph = { title: "Flow", nodes: [["a", "Start"], ["b", "End"]], edges: [["a", "b"]] };
+const diagram = (data: object) => '<div class="diagram">' + JSON.stringify(data) + '</div>';
+
+it("lays out the skill's diagrams as separate SVGs with one offline viewer", () => {
+  const html = validateHtml(diagramExample + example + diagramExample)!;
+  expect(html.match(/<div class="diagram">/g)).toHaveLength(2);
+  expect(html).toContain("API → Worker (Queue)");
+  expect(html).toContain('marker-end="url(#DH-arrow-1-LR)"');
+  expect(html).toContain('marker-end="url(#DH-arrow-2-LR)"');
+  expect(html).toContain('style="anchor-name:--dh-build"');
+  expect(html.match(/<script\b/g)).toHaveLength(1);
+  expect(html).toContain("svg-pan-zoom v");
+  expect(html).not.toMatch(/<(?:script|link|image|img|iframe)\b[^>]*\s(?:src|href)=/i);
+  expect(validateHtml(example)).not.toContain("<script");
+});
+
+it("keeps label text out of markup and the executable module", () => {
+  const text = "&lt;/text&gt;&lt;script&gt;bad()&lt;/script&gt;";
+  const html = validateHtml(diagram({
+    title: text, nodes: [["a", text], ["b", "A &amp; B"]], edges: [["a", "b", text]],
+  }))!;
+  expect(html).toContain(text);
+  expect(html).toContain("A &amp; B");
+  expect(html).not.toContain("<script>bad()");
+  const module = (document: string) => document.slice(document.indexOf("<script"));
+  expect(module(html)).toBe(module(validateHtml(diagram(graph))!));
+});
+
+it("connects both ends of a retry loop to the node", () => {
+  const html = validateHtml(diagram({ title: "Retry", nodes: [["a", "Run"]], edges: [["a", "a", "retry"]] }))!;
+  const path = html.match(/<path d="M(\d+),(\d+) Q[^"]+ L(\d+),(\d+)" marker-end/)!;
+  expect(path[1]).not.toBe(path[3]);
+  expect(path[2]).toBe(path[4]);
+});
+
+it("scopes IDs to their graph and keeps parallel connections", () => {
+  const input = diagram({
+    title: "Calls", direction: "TB", nodes: [["constructor", "A"], ["toString", "B"]],
+    edges: [["constructor", "toString", "path 1"], ["constructor", "toString", "path 2"]],
+  });
+  const html = validateHtml(input + input)!;
+  expect(html).toContain("A → B (path 1), A → B (path 2)");
+  expect(html.match(/marker-end=/g)).toHaveLength(4);
+});
+
+it("rejects untrusted diagram markup, invalid graphs and excessive input", () => {
+  for (const html of [
+    '<div class="diagram">not JSON</div>',
+    '<div class="diagram"><span>{}</span></div>',
+    diagram(graph).replace("{", " ".repeat(16384) + "{"),
+    diagram(graph).replace("<div ", '<div id="bad" popover '),
+    diagram(graph).replace("<div ", '<div onclick="bad()" '),
+    diagram(graph).replace("Start", "<svg onload='bad()'></svg>"),
+    diagram(graph).replace("Start", "<script>bad()</script>"),
+    diagram({ ...graph, src: "https://example.org" }),
+    diagram({ ...graph, direction: "bad" }),
+    diagram({ ...graph, title: " " }),
+    diagram({ ...graph, nodes: [] }),
+    diagram({ ...graph, nodes: [...graph.nodes, ["a", "again"]] }),
+    diagram({ ...graph, nodes: [["a!", "bad id"]] }),
+    diagram({ ...graph, edges: [["a", "unknown"]] }),
+    diagram({ ...graph, edges: [["a", "b", "x".repeat(49)]] }),
+    diagram({ ...graph, nodes: Array.from({ length: 41 }, (_, i) => ["n" + i, "node"]), edges: [] }),
+    diagram({ ...graph, edges: Array(61).fill(["a", "b"]) }),
+    diagram(graph).repeat(9),
+  ]) expect(validateHtml(html), html).toBeNull();
+});

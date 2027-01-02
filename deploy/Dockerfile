@@ -12,8 +12,11 @@ COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
 COPY apps/mcp/package.json apps/mcp/
 
+# pnpm installs the render skill's local viewer package. Mount the harness only
+# during installation so it never becomes part of the app image.
 FROM base AS build-web
-RUN --mount=type=cache,target=/pnpm pnpm --filter @hunter/web... install --frozen-lockfile --store-dir /pnpm
+RUN --mount=type=bind,source=apps/codex/agents,target=/srv/apps/codex/agents \
+    --mount=type=cache,target=/pnpm pnpm --filter @hunter/web... install --frozen-lockfile --store-dir /pnpm
 COPY packages/auth/src packages/auth/src
 COPY packages/data/src packages/data/src
 COPY apps/web apps/web
@@ -21,7 +24,8 @@ RUN pnpm --filter @hunter/web build && rm -rf apps/web/.next/cache
 
 FROM base AS codex
 ENV NODE_ENV=production
-RUN --mount=type=cache,target=/pnpm pnpm --filter @hunter/codex... install --prod --frozen-lockfile --store-dir /pnpm
+RUN --mount=type=bind,source=apps/codex/agents,target=/srv/apps/codex/agents \
+    --mount=type=cache,target=/pnpm pnpm --filter @hunter/codex... install --prod --frozen-lockfile --store-dir /pnpm
 COPY packages/renderer/src packages/renderer/src
 COPY packages/data/src packages/data/src
 COPY apps/codex/src apps/codex/src
@@ -36,7 +40,8 @@ CMD ["node", "--import", "tsx", "../src/main.ts"]
 
 FROM base AS app
 ENV NODE_ENV=production
-RUN --mount=type=cache,target=/pnpm pnpm --filter '!@hunter/codex' install --prod --frozen-lockfile --store-dir /pnpm
+RUN --mount=type=bind,source=apps/codex/agents,target=/srv/apps/codex/agents \
+    --mount=type=cache,target=/pnpm pnpm --filter '!@hunter/codex' install --prod --frozen-lockfile --store-dir /pnpm
 COPY packages packages
 COPY apps/worker apps/worker
 COPY apps/mcp apps/mcp

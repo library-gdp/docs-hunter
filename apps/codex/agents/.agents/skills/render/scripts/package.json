@@ -1,0 +1,9 @@
+{
+  "name": "@hunter/diagram-viewer",
+  "private": true,
+  "type": "module",
+  "exports": "./diagram-viewer.js",
+  "peerDependencies": {
+    "svg-pan-zoom": "3.6.2"
+  }
+}
